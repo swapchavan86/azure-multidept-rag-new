@@ -5,9 +5,17 @@ A production-grade, cost-optimized **Retrieval-Augmented Generation (RAG)** plat
 ---
 
 # Demo
-https://youtu.be/NQbX-NxI8hY
+
+https://github.com/user-attachments/assets/fe03bf6e-41a1-40a7-9b7b-a23c79cdc97e
+
 ---
 
+## Images
+<img src="assets/AzureAISearch.png" alt="AI Search Screen" width="800"/>
+
+<img src="assets/DocumentsInBlobStorageforAI.png" alt="Documents in blob storage" width="800"/>
+
+---
 ## 🎯 Key Architectural Highlights
 
 * **Multi-Departmental Document Lake:** Organizes source documents (`PDF`, `DOCX`, `TXT`) inside Azure Blob Storage under isolated departmental paths (`documents/{department}/{filename}`).

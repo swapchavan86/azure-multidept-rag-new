@@ -1,0 +1,157 @@
+# 🏢 Enterprise Multi-Departmental RAG Platform
+
+A production-grade, cost-optimized **Retrieval-Augmented Generation (RAG)** platform designed for multi-departmental enterprise knowledge retrieval. Built using **Azure AI Search**, **Azure Blob Storage**, **Google Gemini Embeddings**, and **Anthropic Claude** reasoning engines, the system resolves cross-departmental query ambiguity while enforcing strict grounding with verifiable inline citations.
+
+---
+
+## 🎯 Key Architectural Highlights
+
+* **Multi-Departmental Document Lake:** Organizes source documents (`PDF`, `DOCX`, `TXT`) inside Azure Blob Storage under isolated departmental paths (`documents/{department}/{filename}`).
+* **Configurable Chunking Engine:** Supports three distinct document-splitting strategies to evaluate retrieval trade-offs:
+  * **Recursive Paragraph Chunking** (Context-preserving paragraph and sentence splits)
+  * **Fixed-Size Chunking** (Uniform character windows with configurable overlap)
+  * **Heading / Section-Based Chunking** (Structural splitting anchored to document headings)
+* **Hybrid & Semantic Retrieval:** Combines HNSW Vector Search (`768-dimensional` cosine similarity), BM25 keyword matching, OData departmental filtering, and Microsoft Semantic Reranking inside Azure AI Search.
+* **Cross-Department Ambiguity Resolution:** Intelligently detects ambiguous queries spanning multiple domains (e.g., asking *"What should I do if a virus is detected?"* across **IT Security** and **Health & Safety** policies) and structures responses separately by department.
+* **Zero-Hallucination Guardrails & Source Inspector:** Enforces strict context-only generation with inline chunk citations (`[Source: filename | Page: X | ChunkID: Y]`) paired with an interactive Streamlit Source Chunk Inspector.
+* **FinOps & Zero-Waste Cost Strategy:** Decouples heavy LLM compute from hourly cloud infrastructure by pairing ephemeral Azure AI Search (Basic Tier) with pay-per-token Gemini and Claude APIs—keeping full development and demo costs under **₹500**.
+
+---
+
+## 🏗️ System Architecture
+
+```mermaid
+flowchart TD
+    subgraph Ingestion ["Phase 1: Multi-Department Ingestion"]
+        UI_Ingest["Streamlit Ingestion UI"] -->|POST /api/ingest| API_Ingest["FastAPI Backend"]
+        API_Ingest -->|Store Raw Binary| Blob[("Azure Blob Storage\ndocuments/{dept}/{file}")]
+        API_Ingest -->|Extract & Split| Chunker["Chunking Engine\n(Recursive / Fixed / Heading)"]
+        Chunker -->|Batch Text + Metadata| Gemini_Emb["Google Gemini API\n(gemini-embedding-001, 768d)"]
+        Gemini_Emb -->|Vectors + Metadata| Search_Idx[("Azure AI Search\nHNSW + Semantic Index")]
+    end
+
+    subgraph Retrieval ["Phase 2: Context-Aware Chat & Verification"]
+        UI_Chat["Streamlit Chat & Inspector UI"] -->|POST /api/chat| API_Chat["FastAPI Backend"]
+        API_Chat -->|1. Intent & Dept Routing| Claude_Router["Anthropic Claude\n(Query Classifier)"]
+        Claude_Router -->|2. OData Filter + Query| Search_Idx
+        Search_Idx -->|3. Top-K Reranked Chunks| Claude_Synth["Anthropic Claude\n(Grounded Synthesis)"]
+        Claude_Synth -->|4. Structured Answer + Citations| UI_Chat
+    end
+```
+
+---
+
+## 🛠️ Tech Stack
+
+| Layer | Technology | Purpose |
+| :--- | :--- | :--- |
+| **Backend API** | Python 3.11+, FastAPI, Uvicorn | Asynchronous REST endpoints (`/api/ingest`, `/api/chat`) |
+| **Frontend UI** | Streamlit | Multi-page interface for document ingestion, chat, and citation inspection |
+| **Document Storage** | Azure Blob Storage (Standard LRS) | Departmental raw file storage (`documents/{department}/{file}`) |
+| **Vector & Hybrid Search** | Azure AI Search (Basic Tier) | Unified HNSW vector index, BM25 keyword search, and Semantic Ranker |
+| **Embeddings** | Google Gemini API (`gemini-embedding-001`) | 768-dimensional dense text embeddings (`output_dimensionality=768`) |
+| **Reasoning & Routing** | Anthropic Claude API | Query intent disambiguation and strictly grounded answer synthesis |
+| **Document Parsing** | `pypdf`, `python-docx` | Page-level text extraction with page number tracking |
+
+---
+
+## 📂 Project Structure
+
+```text
+azure-multidept-rag/
+├── .env.example                # Environment variable template (safe for version control)
+├── .gitignore                  # Excludes .env, .venv, and cache artifacts
+├── requirements.txt            # Python package dependencies
+├── README.md                   # Project documentation and setup guide
+├── sample_docs/                # Sample multi-department policy documents
+│   ├── IT_Security_Virus_Policy.pdf
+│   ├── Health_Viral_Outbreak_SOP.pdf
+│   └── HR_Remote_Work_Guidelines.pdf
+├── backend/
+│   ├── __init__.py
+│   ├── main.py                 # FastAPI app, startup index creation, /ingest & /chat routes
+│   ├── config.py               # Pydantic settings loader
+│   ├── azure_search.py         # Azure AI Search schema, HNSW & semantic configuration
+│   ├── chunking.py             # Fixed, recursive, and heading chunking strategies
+│   └── rag_engine.py           # Intent classification, hybrid search, grounded synthesis
+└── frontend/
+    ├── app.py                  # Streamlit landing page
+    └── pages/
+        ├── 1_Document_Ingestion.py   # Multi-department document upload UI
+        └── 2_Enterprise_Chat.py      # Chat interface with Source Chunk Inspector
+```
+
+---
+
+## 🚀 Local Setup & Execution Guide
+
+### 1. Prerequisites
+* Python 3.11 or higher
+* An active **Azure Subscription** with:
+  * **Azure Storage Account** (with a private container named `documents`)
+  * **Azure AI Search** (Basic Tier with Semantic Ranker enabled)
+* API Keys for **Google AI Studio (Gemini)** and **Anthropic Console (Claude)**
+
+### 2. Clone & Configure Environment
+```bash
+git clone https://github.com/<your-username>/azure-multidept-rag.git
+cd azure-multidept-rag
+
+# Create and activate virtual environment
+python -m venv .venv
+
+# Windows (PowerShell)
+.\.venv\Scripts\Activate.ps1
+
+# macOS / Linux
+source .venv/bin/activate
+
+# Install dependencies
+pip install -r requirements.txt
+```
+
+### 3. Configure `.env`
+Copy `.env.example` to `.env` and populate your credentials:
+```bash
+cp .env.example .env
+```
+
+```env
+AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountName=...;AccountKey=...;EndpointSuffix=core.windows.net
+AZURE_BLOB_CONTAINER_NAME=documents
+AZURE_SEARCH_ENDPOINT=https://<your-search-service>.search.windows.net
+AZURE_SEARCH_ADMIN_KEY=<your-primary-admin-key>
+AZURE_SEARCH_INDEX_NAME=multidept-rag-index
+GEMINI_API_KEY=<your-gemini-api-key>
+ANTHROPIC_API_KEY=<your-anthropic-api-key>
+```
+
+### 4. Run Backend & Frontend
+Open two separate terminals with `.venv` activated:
+
+**Terminal 1 — FastAPI Backend:**
+```bash
+uvicorn backend.main:app --reload --port 8000
+```
+*(Interactive API documentation is available at `http://127.0.0.1:8000/docs`)*
+
+**Terminal 2 — Streamlit Frontend:**
+```bash
+streamlit run frontend/app.py --server.port 8501
+```
+*(Access the web UI at `http://localhost:8501`)*
+
+---
+
+## 🧪 Verification Scenarios
+
+1. **Multi-Department Ingestion:** Upload `IT_Security_Virus_Policy.pdf` under **IT**, `Health_Viral_Outbreak_SOP.pdf` under **Health**, and `HR_Remote_Work_Guidelines.pdf` under **HR**.
+2. **Cross-Department Disambiguation:** Set the chat filter to `All` and ask: *"What should I do if a virus is detected?"* The assistant separates guidance into **IT Department Policy** (malware containment) and **Health & Safety SOP** (medical isolation) with inline citations.
+3. **Citation Inspection:** Expand the **Source Chunk Inspector** panel on the right to verify the exact retrieved chunk text, page number, and chunk ID.
+4. **Hallucination Guardrail:** Ask an out-of-scope question (e.g., *"What is today's stock price?"*). The system strictly responds: *"I cannot find this information in the uploaded knowledge base."*
+
+---
+
+## 💰 FinOps & Resource Cleanup
+
+Azure AI Search (Basic Tier) is billed hourly. To avoid ongoing charges after testing or demonstrations, delete the resource group (`rg-rag-multidept-dev`) from the Azure Portal immediately upon completion.

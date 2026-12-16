@@ -1,0 +1,11 @@
+fastapi>=0.110.0
+uvicorn[standard]>=0.28.0
+streamlit>=1.32.0
+azure-storage-blob>=12.19.1
+azure-search-documents>=11.6.0b1
+google-genai>=0.1.1
+anthropic>=0.21.3
+pypdf>=4.1.0
+python-docx>=1.1.0
+pydantic-settings>=2.2.1
+python-multipart>=0.0.9

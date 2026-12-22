@@ -57,6 +57,9 @@ class IngestionQueue:
     def get_status(self, job_id: str):
         try:
             uuid.UUID(job_id)
+        except ValueError:
+            return None
+        try:
             raw = self._status_blob(job_id).download_blob().readall()
             return json.loads(raw)
         except ResourceNotFoundError:

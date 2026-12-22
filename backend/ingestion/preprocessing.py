@@ -20,6 +20,7 @@ SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg", ".webp
 MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_DOCX_EMBEDDED_IMAGES = 20
 MAX_DOCX_EMBEDDED_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_DOCX_EMBEDDED_IMAGE_PIXELS = 25_000_000
 
 
 def validate_upload(file_bytes: bytes, filename: str) -> str:
@@ -55,6 +56,8 @@ def _extract_docx_images(file_bytes: bytes) -> list[tuple[bytes, str]]:
                     continue
                 try:
                     with Image.open(io.BytesIO(raw)) as source:
+                        if source.width * source.height > MAX_DOCX_EMBEDDED_IMAGE_PIXELS:
+                            continue
                         source.load()
                         normalized = source.convert("RGB")
                         output = io.BytesIO()

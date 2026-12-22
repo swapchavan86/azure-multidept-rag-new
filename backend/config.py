@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -20,6 +20,12 @@ class Settings(BaseSettings):
     INGESTION_QUEUE_LEASE_RENEW_INTERVAL_SECONDS: int = Field(default=300, ge=15, le=1800)
     INGESTION_STATUS_RETENTION_DAYS: int = Field(default=7, ge=1, le=365)
     INGESTION_STATUS_CLEANUP_INTERVAL_SECONDS: int = Field(default=86400, ge=60)
+
+    @model_validator(mode="after")
+    def validate_queue_timing(self):
+        if self.INGESTION_QUEUE_LEASE_RENEW_INTERVAL_SECONDS >= self.INGESTION_QUEUE_VISIBILITY_TIMEOUT_SECONDS:
+            raise ValueError("Queue lease renewal interval must be shorter than the visibility timeout.")
+        return self
 
     class Config:
         env_file = ".env"

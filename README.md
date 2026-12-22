@@ -210,3 +210,30 @@ OPENAI_API_KEY=<openai-api-key>
 If the Azure endpoint or key is absent, that provider is skipped. OpenAI is also optional and is skipped unless `OPENAI_API_KEY` is set. The configured provider order is Azure Document Intelligence, Gemini, OpenAI, then Anthropic. See the [official Azure Python SDK layout sample](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/documentintelligence/azure-ai-documentintelligence/samples/sample_analyze_layout.py).
 
 Extraction confidence is now calculated from text readability, content completeness, and table shape. It is a deterministic quality heuristic, not a calibrated probability. The fallback router compares extraction quality per page and retains the best page result, so a vision provider does not replace a stronger native-text page.
+
+
+### Optional asynchronous ingestion with Azure Queue Storage
+
+Synchronous ingestion remains the default. To enable background processing, configure:
+
+```env
+INGESTION_QUEUE_ENABLED=true
+AZURE_INGESTION_QUEUE_NAME=document-ingestion
+INGESTION_QUEUE_MAX_DEQUEUE_COUNT=3
+```
+
+The API stores the uploaded file in the existing Blob container, enqueues a job, and returns HTTP `202` with a `job_id`. Poll `GET /api/ingest/status/{job_id}` for `queued`, `processing`, `retrying`, `completed`, or `failed` status. Job status is persisted as JSON blobs under `ingestion-status/`; pending source files are stored under `ingestion-pending/` and removed after completion or terminal failure.
+
+Run the worker in a separate process:
+
+```bash
+python -m backend.ingestion.worker
+```
+
+With Docker Compose, start the optional worker profile:
+
+```bash
+docker compose --profile queue up --build
+```
+
+The worker retries a job up to the configured dequeue limit. Keep the API and worker on the same `.env` configuration. For local synchronous testing, leave `INGESTION_QUEUE_ENABLED=false`.

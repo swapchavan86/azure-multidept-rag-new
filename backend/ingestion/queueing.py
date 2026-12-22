@@ -71,6 +71,8 @@ class IngestionQueue:
         """Delete only old terminal job records; never purge active jobs."""
         if retention_days < 1:
             raise ValueError("retention_days must be at least 1.")
+        if max_items < 1:
+            raise ValueError("max_items must be at least 1.")
         cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
         container_client = self.blob_service.get_container_client(self.container)
         removed = 0
@@ -78,7 +80,13 @@ class IngestionQueue:
             if removed >= max_items:
                 break
             modified = item.last_modified
-            if modified is None or modified.replace(tzinfo=timezone.utc) >= cutoff:
+            if modified is None:
+                continue
+            if modified.tzinfo is None:
+                modified = modified.replace(tzinfo=timezone.utc)
+            else:
+                modified = modified.astimezone(timezone.utc)
+            if modified >= cutoff:
                 continue
             try:
                 blob = self.blob_service.get_blob_client(

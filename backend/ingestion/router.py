@@ -3,16 +3,15 @@ import time
 from backend.ingestion.preprocessing import prepare_pages
 from backend.ingestion.schemas import ExtractedDocument
 from backend.ingestion.providers.native import NativeDocumentParser
-from backend.ingestion.providers.gemini import GeminiVisionParser
-from backend.ingestion.providers.anthropic import AnthropicVisionParser
+from backend.ingestion.factory import ParserFactory
 
 logger = logging.getLogger("ingestion")
 
 class FallbackRouter:
     def __init__(self, config: dict, settings):
         self.config = config
-        self.settings = settings
         self.native = NativeDocumentParser()
+        self.factory = ParserFactory(config, settings)
 
     def parse(self, file_bytes: bytes, filename: str) -> ExtractedDocument:
         started = time.perf_counter()
@@ -26,17 +25,7 @@ class FallbackRouter:
                 "latency_ms": round((time.perf_counter() - started) * 1000)})
             return native
 
-        providers = []
-        provider_config = self.config.get("providers", {})
-        gemini_cfg = provider_config.get("gemini", {})
-        anthropic_cfg = provider_config.get("anthropic", {})
-        if self.settings.GEMINI_API_KEY and gemini_cfg.get("enabled", True):
-            providers.append(("gemini", lambda: GeminiVisionParser(
-                self.settings.GEMINI_API_KEY, gemini_cfg.get("model", "gemini-2.5-flash"))))
-        if self.settings.ANTHROPIC_API_KEY and anthropic_cfg.get("enabled", True):
-            providers.append(("anthropic", lambda: AnthropicVisionParser(
-                self.settings.ANTHROPIC_API_KEY, anthropic_cfg.get("model", "claude-3-5-haiku-latest"))))
-
+        providers = self.factory.available()
         errors = []
         for name, build in providers:
             try:
@@ -49,6 +38,9 @@ class FallbackRouter:
                     return parsed
                 errors.append(name + ": extraction confidence below threshold")
             except Exception as exc:
+                message = str(exc).lower()
+                if any(term in message for term in ("invalid api key", "unauthorized", "authentication", "permission denied")):
+                    raise RuntimeError(name + " provider authentication/configuration failed") from exc
                 errors.append(name + ": " + type(exc).__name__)
                 logger.warning("extraction_provider_failed", extra={"provider": name,
                     "error_type": type(exc).__name__})

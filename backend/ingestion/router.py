@@ -25,8 +25,8 @@ def merge_page_extractions(native: ExtractedDocument, candidate: ExtractedDocume
         filename=native.filename,
         pages=merged_pages,
         confidence=document_confidence(merged_pages),
-        provider_used=candidate.provider_used if improved else native.provider_used,
-        fallback_triggered=improved,
+        provider_used=", ".join(dict.fromkeys(page.provider for page in merged_pages)),
+        fallback_triggered=any(page.provider != "native" for page in merged_pages),
         warnings=list(native.warnings) + list(candidate.warnings),
     )
     return merged, improved
@@ -84,7 +84,7 @@ class FallbackRouter:
         if any(not page.text and not page.tables for page in best.pages):
             best.warnings.append("One or more pages could not be extracted.")
         best.confidence = document_confidence(best.pages)
-        best.fallback_triggered = best.provider_used != "native"
+        best.fallback_triggered = any(page.provider != "native" for page in best.pages)
         logger.info("document_extracted", extra={"provider_used": best.provider_used,
             "fallback_triggered": best.fallback_triggered,
             "overall_confidence": best.confidence,

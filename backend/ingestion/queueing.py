@@ -1,6 +1,7 @@
 import json
 import uuid
 from azure.storage.queue import QueueClient
+from azure.storage.queue import TextBase64EncodePolicy, TextBase64DecodePolicy
 from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
 
 
@@ -12,6 +13,8 @@ class IngestionQueue:
         self.queue = queue_client or QueueClient.from_connection_string(
             settings.AZURE_STORAGE_CONNECTION_STRING,
             settings.AZURE_INGESTION_QUEUE_NAME,
+            message_encode_policy=TextBase64EncodePolicy(),
+            message_decode_policy=TextBase64DecodePolicy(),
         )
         self.container = settings.AZURE_BLOB_CONTAINER_NAME
 
@@ -53,6 +56,7 @@ class IngestionQueue:
 
     def get_status(self, job_id: str):
         try:
+            uuid.UUID(job_id)
             raw = self._status_blob(job_id).download_blob().readall()
             return json.loads(raw)
         except ResourceNotFoundError:

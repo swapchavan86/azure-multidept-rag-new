@@ -69,7 +69,8 @@ class FallbackRouter:
                     break
             except Exception as exc:
                 message = str(exc).lower()
-                if any(term in message for term in (
+                status_code = getattr(exc, "status_code", None)
+                if status_code in (401, 403) or any(term in message for term in (
                     "invalid api key", "unauthorized", "authentication", "permission denied"
                 )):
                     raise RuntimeError(name + " provider authentication/configuration failed") from exc

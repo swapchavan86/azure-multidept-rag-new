@@ -1,6 +1,16 @@
 {
   "version": 2,
   "confidence_note": "Scores are deterministic extraction-quality heuristics, not calibrated probabilities. Vision OCR assertions use mocked providers.",
+  "chunking_benchmark": {
+    "type": "structural",
+    "note": "Compares chunk counts and size distributions only; it does not claim retrieval-quality superiority.",
+    "strategies": ["fixed", "recursive", "heading"],
+    "sample_documents": [
+      "HR_Remote_Work_Guidelines.pdf",
+      "Health_Viral_Outbreak_SOP.pdf",
+      "IT_Security_Virus_Policy.pdf"
+    ]
+  },
   "cases": [
     {
       "id": "txt-native-basic",

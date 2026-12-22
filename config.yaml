@@ -1,6 +1,3 @@
-ingestion:
-  max_file_size_mb: 25
-  render_dpi: 144
 quality:
   min_confidence: 0.75
   # Scores are deterministic heuristics, not calibrated probabilities.

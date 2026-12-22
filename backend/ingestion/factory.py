@@ -1,5 +1,6 @@
 from backend.ingestion.providers.azure_document_intelligence import AzureDocumentIntelligenceParser
 from backend.ingestion.providers.gemini import GeminiVisionParser
+from backend.ingestion.providers.openai import OpenAIVisionParser
 from backend.ingestion.providers.anthropic import AnthropicVisionParser
 
 class ParserFactory:
@@ -23,6 +24,11 @@ class ParserFactory:
         if self.settings.GEMINI_API_KEY and gemini.get("enabled", True):
             providers.append(("gemini", lambda: GeminiVisionParser(
                 self.settings.GEMINI_API_KEY, gemini.get("model", "gemini-3.1-flash-lite"))))
+
+        openai = self.config.get("openai", {})
+        if self.settings.OPENAI_API_KEY and openai.get("enabled", True):
+            providers.append(("openai", lambda: OpenAIVisionParser(
+                self.settings.OPENAI_API_KEY, openai.get("model", "gpt-6.1-terra"))))
 
         anthropic = self.config.get("anthropic", {})
         if self.settings.ANTHROPIC_API_KEY and anthropic.get("enabled", True):

@@ -4,8 +4,33 @@ from backend.ingestion.preprocessing import prepare_pages
 from backend.ingestion.schemas import ExtractedDocument
 from backend.ingestion.providers.native import NativeDocumentParser
 from backend.ingestion.factory import ParserFactory
+from backend.ingestion.quality import document_confidence
 
 logger = logging.getLogger("ingestion")
+
+
+def merge_page_extractions(native: ExtractedDocument, candidate: ExtractedDocument) -> tuple[ExtractedDocument, bool]:
+    """Select the higher-scoring extraction independently for each logical page."""
+    candidate_by_page = {page.page_number: page for page in candidate.pages}
+    merged_pages = []
+    improved = False
+    for native_page in native.pages:
+        candidate_page = candidate_by_page.get(native_page.page_number)
+        if candidate_page and candidate_page.confidence > native_page.confidence:
+            merged_pages.append(candidate_page.model_copy(deep=True))
+            improved = True
+        else:
+            merged_pages.append(native_page.model_copy(deep=True))
+    merged = ExtractedDocument(
+        filename=native.filename,
+        pages=merged_pages,
+        confidence=document_confidence(merged_pages),
+        provider_used=candidate.provider_used if improved else native.provider_used,
+        fallback_triggered=improved,
+        warnings=list(native.warnings) + list(candidate.warnings),
+    )
+    return merged, improved
+
 
 class FallbackRouter:
     def __init__(self, config: dict, settings):
@@ -25,28 +50,43 @@ class FallbackRouter:
                 "latency_ms": round((time.perf_counter() - started) * 1000)})
             return native
 
-        providers = self.factory.available()
         errors = []
-        for name, build in providers:
+        best = native
+        for name, build in self.factory.available():
             try:
-                parsed = build().parse(file_bytes, filename)
-                if parsed.confidence >= threshold and any(p.text or p.tables for p in parsed.pages):
-                    parsed.fallback_triggered = True
-                    logger.info("document_extracted", extra={"provider_used": name,
-                        "fallback_triggered": True, "overall_confidence": parsed.confidence,
+                candidate = build().parse(file_bytes, filename)
+                candidate.provider_used = name
+                merged, improved = merge_page_extractions(best, candidate)
+                if improved:
+                    best = merged
+                    logger.info("extraction_provider_improved_pages", extra={
+                        "provider_used": name, "fallback_triggered": True,
+                        "overall_confidence": best.confidence,
                         "latency_ms": round((time.perf_counter() - started) * 1000)})
-                    return parsed
-                errors.append(name + ": extraction confidence below threshold")
+                if best.confidence >= threshold and all(
+                    page.text or page.tables for page in best.pages
+                ):
+                    break
             except Exception as exc:
                 message = str(exc).lower()
-                if any(term in message for term in ("invalid api key", "unauthorized", "authentication", "permission denied")):
+                if any(term in message for term in (
+                    "invalid api key", "unauthorized", "authentication", "permission denied"
+                )):
                     raise RuntimeError(name + " provider authentication/configuration failed") from exc
                 errors.append(name + ": " + type(exc).__name__)
-                logger.warning("extraction_provider_failed", extra={"provider": name,
-                    "error_type": type(exc).__name__})
+                logger.warning("extraction_provider_failed", extra={
+                    "provider": name, "error_type": type(exc).__name__})
 
-        if any(p.text or p.tables for p in native.pages):
-            native.warnings.extend(errors)
-            native.fallback_triggered = bool(providers)
-            return native
-        raise ValueError("No extraction provider returned usable text. " + "; ".join(errors))
+        if errors:
+            best.warnings.extend(errors)
+        if not any(page.text or page.tables for page in best.pages):
+            raise ValueError("No extraction provider returned usable text. " + "; ".join(errors))
+        if any(not page.text and not page.tables for page in best.pages):
+            best.warnings.append("One or more pages could not be extracted.")
+        best.confidence = document_confidence(best.pages)
+        best.fallback_triggered = best.provider_used != "native"
+        logger.info("document_extracted", extra={"provider_used": best.provider_used,
+            "fallback_triggered": best.fallback_triggered,
+            "overall_confidence": best.confidence,
+            "latency_ms": round((time.perf_counter() - started) * 1000)})
+        return best

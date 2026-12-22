@@ -167,3 +167,29 @@ streamlit run frontend/app.py --server.port 8501
 ## 💰 FinOps & Resource Cleanup
 
 Azure AI Search (Basic Tier) is billed hourly. To avoid ongoing charges after testing or demonstrations, delete the resource group (`rg-rag-multidept-dev`) from the Azure Portal immediately upon completion.
+
+
+---
+
+## Multi-Provider Document Extraction
+
+The ingestion API now uses a parser abstraction before the existing chunking and indexing pipeline:
+
+- **Native extraction first:** digital PDF text, DOCX paragraphs and tables, and UTF-8 TXT use local parsers.
+- **Scanned PDF and images:** PDF pages with little or no extractable text are rendered to PNG using PyMuPDF. PNG, JPG, JPEG, and WEBP uploads are supported.
+- **Vision fallback:** Gemini is tried first, followed by Anthropic when configured. Provider model names and the confidence threshold are in the root `config.yaml`.
+- **Backward-compatible indexing:** extracted pages are adapted to the existing `page_number` / `text` contract. The existing chunking module, Gemini 768-dimensional embeddings, Azure Blob path convention, and Azure AI Search schema are retained.
+- **Ingestion response:** includes the provider used, whether fallback ran, a heuristic confidence score, and extraction warnings.
+
+The current confidence values are **heuristics**, not calibrated probabilities. Validate extraction quality against representative digital PDFs, scanned PDFs, DOCX files with tables, and image samples before production use. The initial upload limit is 25 MB. DOCX page numbering is represented as one logical page because DOCX does not provide stable physical page boundaries in this parser.
+
+### New dependencies and tests
+
+Install the updated requirements with `pip install -r requirements.txt`. Run local checks with:
+
+```bash
+python -m compileall -q backend tests
+pytest -q
+```
+
+GitHub Actions runs the same checks on pushes to feature branches and pull requests to main.

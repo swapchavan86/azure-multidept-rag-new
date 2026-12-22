@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "confidence_note": "Expected provider and extracted text are deterministic for native fixtures; confidence values are heuristics.",
+  "cases": [
+    {
+      "id": "txt-native-basic",
+      "filename": "policy.txt",
+      "provider": "native",
+      "expected_page_count": 1,
+      "expected_text_contains": ["Policy retention period", "seven years"]
+    },
+    {
+      "id": "docx-native-table",
+      "filename": "policy.docx",
+      "provider": "native",
+      "expected_page_count": 1,
+      "expected_table_headers": ["Control", "Owner"]
+    }
+  ]
+}

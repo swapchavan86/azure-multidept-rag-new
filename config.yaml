@@ -8,6 +8,9 @@ providers:
   gemini:
     enabled: true
     model: gemini-3.1-flash-lite
+  openai:
+    enabled: true
+    model: gpt-6.1-terra
   anthropic:
     enabled: true
     model: claude-haiku-5-5

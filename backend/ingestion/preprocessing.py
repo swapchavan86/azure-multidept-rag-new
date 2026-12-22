@@ -5,6 +5,7 @@ import os
 import zipfile
 import fitz
 import docx
+import pypdf
 
 @dataclass
 class PageAsset:
@@ -68,7 +69,7 @@ def prepare_pages(file_bytes: bytes, filename: str, render_dpi: int = 144) -> li
     ext = validate_upload(file_bytes, filename)
     if ext == ".pdf":
         pages = []
-        reader = __import__("pypdf").PdfReader(io.BytesIO(file_bytes))
+        reader = pypdf.PdfReader(io.BytesIO(file_bytes))
         for index, page in enumerate(reader.pages):
             pages.append(PageAsset(index + 1, text=(page.extract_text() or "").strip()))
         if any(len(page.text) < 30 for page in pages):

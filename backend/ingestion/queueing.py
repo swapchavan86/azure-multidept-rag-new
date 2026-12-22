@@ -1,5 +1,6 @@
 import json
 import uuid
+from datetime import datetime, timedelta, timezone
 from azure.storage.queue import QueueClient
 from azure.storage.queue import TextBase64EncodePolicy, TextBase64DecodePolicy
 from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
@@ -52,15 +53,41 @@ class IngestionQueue:
             "department": department,
             "chunk_strategy": chunk_strategy,
         }))
-        return {"status": "queued", "job_id": job_id, "status_url": f"/api/ingest/status/{job_id}"}
+        return {"status": "queued", "job_id": job_id,
+                "status_url": f"/api/ingest/status/{job_id}"}
 
     def get_status(self, job_id: str):
         try:
             uuid.UUID(job_id)
-        except ValueError:
+        except (ValueError, TypeError, AttributeError):
             return None
         try:
             raw = self._status_blob(job_id).download_blob().readall()
             return json.loads(raw)
         except ResourceNotFoundError:
             return None
+
+    def cleanup_expired_status(self, retention_days=7, max_items=500):
+        """Delete only old terminal job records; never purge active jobs."""
+        if retention_days < 1:
+            raise ValueError("retention_days must be at least 1.")
+        cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
+        container_client = self.blob_service.get_container_client(self.container)
+        removed = 0
+        for item in container_client.list_blobs(name_starts_with="ingestion-status/"):
+            if removed >= max_items:
+                break
+            modified = item.last_modified
+            if modified is None or modified.replace(tzinfo=timezone.utc) >= cutoff:
+                continue
+            try:
+                blob = self.blob_service.get_blob_client(
+                    container=self.container, blob=item.name)
+                status = json.loads(blob.download_blob().readall())
+                if status.get("status") not in {"completed", "failed"}:
+                    continue
+                blob.delete_blob()
+                removed += 1
+            except ResourceNotFoundError:
+                continue
+        return removed

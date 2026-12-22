@@ -1,42 +1,38 @@
+import logging
+import os
+import yaml
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from azure.storage.blob import BlobServiceClient
 from azure.search.documents import SearchClient
 from azure.core.credentials import AzureKeyCredential
 from google import genai
 from google.genai import types
-import pypdf
-import io
-import docx
-
 from backend.config import settings
 from backend.chunking import process_document_chunks
 from backend.azure_search import create_or_update_index
 from pydantic import BaseModel
 from backend.rag_engine import classify_query_intent, execute_hybrid_search, generate_grounded_response
+from backend.ingestion.router import FallbackRouter
+from backend.ingestion.adapter import to_legacy_pages
+from backend.ingestion.preprocessing import validate_upload
 
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("api.ingestion")
 app = FastAPI(title="Enterprise Multi-Department RAG Backend")
 
 blob_service = BlobServiceClient.from_connection_string(settings.AZURE_STORAGE_CONNECTION_STRING)
 gemini_client = genai.Client(api_key=settings.GEMINI_API_KEY)
 
+def load_ingestion_config():
+    path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "config.yaml")
+    with open(path, "r", encoding="utf-8") as config_file:
+        return yaml.safe_load(config_file) or {}
+
+ingestion_router = FallbackRouter(load_ingestion_config(), settings)
+
 @app.on_event("startup")
 async def startup_event():
     create_or_update_index()
-
-def extract_pages(file_bytes: bytes, filename: str):
-    pages = []
-    if filename.lower().endswith(".pdf"):
-        reader = pypdf.PdfReader(io.BytesIO(file_bytes))
-        for idx, page in enumerate(reader.pages):
-            text = page.extract_text() or ""
-            pages.append({"page_number": idx + 1, "text": text})
-    elif filename.lower().endswith(".docx"):
-        doc = docx.Document(io.BytesIO(file_bytes))
-        text = "\n".join([p.text for p in doc.paragraphs if p.text])
-        pages.append({"page_number": 1, "text": text})
-    else:
-        pages.append({"page_number": 1, "text": file_bytes.decode("utf-8", errors="ignore")})
-    return pages
 
 @app.post("/api/ingest")
 async def ingest_document(
@@ -46,47 +42,64 @@ async def ingest_document(
 ):
     try:
         content = await file.read()
-        
-        # 1. Store original binary in Azure Blob Storage
-        blob_path = f"{department}/{file.filename}"
-        blob_client = blob_service.get_blob_client(container=settings.AZURE_BLOB_CONTAINER_NAME, blob=blob_path)
-        blob_client.upload_blob(content, overwrite=True)
-        
-        # 2. Extract textual structure
-        extracted_pages = extract_pages(content, file.filename)
-        
-        # 3. Apply selected chunking strategy
-        chunks = process_document_chunks(extracted_pages, department, file.filename, chunk_strategy)
-        if not chunks:
+        filename = os.path.basename(file.filename or "upload")
+        validate_upload(content, filename)
+        if not department.strip():
+            raise HTTPException(status_code=400, detail="Department is required.")
+
+        # 1. Extract structured content; the adapter preserves chunking.py's legacy contract.
+        extracted_document = ingestion_router.parse(content, filename)
+        extracted_pages = to_legacy_pages(extracted_document)
+        if not extracted_pages:
             raise HTTPException(status_code=400, detail="Document yielded no indexable text.")
-            
-        # 4. Generate batch embeddings using Google Gemini API
-        texts_to_embed = [c["content"] for c in chunks]
+
+        # 2. Store the original binary in Azure Blob Storage.
+        blob_path = f"{department}/{filename}"
+        blob_client = blob_service.get_blob_client(
+            container=settings.AZURE_BLOB_CONTAINER_NAME, blob=blob_path)
+        blob_client.upload_blob(content, overwrite=True)
+
+        # 3. Keep the existing chunking strategy and Azure Search document schema unchanged.
+        chunks = process_document_chunks(extracted_pages, department, filename, chunk_strategy)
+        if not chunks:
+            raise HTTPException(status_code=400, detail="Document yielded no indexable chunks.")
+
+        # 4. Preserve Gemini embeddings and the existing 768-dimensional index contract.
+        texts_to_embed = [chunk["content"] for chunk in chunks]
         response = gemini_client.models.embed_content(
             model="gemini-embedding-001",
             contents=texts_to_embed,
             config=types.EmbedContentConfig(output_dimensionality=768),
         )
-        
-        for idx, embedding in enumerate(response.embeddings):
-            chunks[idx]["content_vector"] = embedding.values
-            
-        # 5. Upsert to Azure AI Search
+        if not response.embeddings or len(response.embeddings) != len(chunks):
+            raise RuntimeError("Embedding provider returned an unexpected number of vectors.")
+        for index, embedding in enumerate(response.embeddings):
+            chunks[index]["content_vector"] = embedding.values
+
+        # 5. Upsert to the existing Azure AI Search index.
         search_client = SearchClient(
             endpoint=settings.AZURE_SEARCH_ENDPOINT,
             index_name=settings.AZURE_SEARCH_INDEX_NAME,
             credential=AzureKeyCredential(settings.AZURE_SEARCH_ADMIN_KEY)
         )
         search_client.upload_documents(documents=chunks)
-        
         return {
             "status": "success",
-            "filename": file.filename,
+            "filename": filename,
             "department": department,
-            "chunks_indexed": len(chunks)
+            "chunks_indexed": len(chunks),
+            "provider_used": extracted_document.provider_used,
+            "fallback_triggered": extracted_document.fallback_triggered,
+            "extraction_confidence": extracted_document.confidence,
+            "warnings": extracted_document.warnings
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.exception("Document ingestion failed")
+        raise HTTPException(status_code=500, detail="Document ingestion failed. Check backend logs for the trace.")
 
 class ChatRequest(BaseModel):
     query: str

@@ -148,7 +148,7 @@ The ingestion API uses a parser abstraction before the existing chunking and ind
 - Backward-compatible indexing: the existing chunking module, Gemini 768-dimensional embeddings, Azure Blob path convention, and Azure AI Search schema are retained.
 - Extraction response includes provider, fallback flag, heuristic confidence, and warnings.
 
-Confidence values are deterministic heuristics, not calibrated probabilities. DOCX page numbering is represented as one logical page because DOCX does not provide stable physical page boundaries in this parser. Embedded raster images in DOCX files are extracted from the package and passed to the configured vision fallback providers; OCR text and detected tables are merged into that single logical page. Extraction is bounded to 20 raster images per DOCX and 5 MB uncompressed per image. SVG and malformed/unsupported media are skipped.
+Confidence values are deterministic heuristics, not calibrated probabilities. DOCX page numbering is represented as one logical page because DOCX does not provide stable physical page boundaries in this parser. Embedded raster images in DOCX files are extracted from the package and passed to the configured vision fallback providers; OCR text and detected tables are merged into that single logical page. Extraction is bounded to 20 raster images per DOCX, 5 MB uncompressed per image, and 25 megapixels per image. SVG and malformed/unsupported media are skipped.
 
 ### Optional provider configuration
 
@@ -207,4 +207,4 @@ pytest -q
 
 GitHub Actions runs these checks on feature branch pushes and pull requests to `main`.
 
-For live integration testing, use digital PDF, scanned PDF, DOCX with tables, DOCX containing embedded screenshots/charts, TXT, and PNG/JPG/WEBP files. The golden dataset now executes native TXT/DOCX extraction contracts and checks embedded-image discovery; vision-provider tests use mocks. Live OCR and Azure tests require configured credentials and services; CI does not validate cloud credentials or network access.
+For live integration testing, use digital PDF, scanned PDF, DOCX with tables, DOCX containing embedded screenshots/charts, TXT, and PNG/JPG/WEBP files. The golden dataset now executes native TXT/DOCX extraction contracts and checks embedded-image discovery; vision-provider tests use mocks. A structural benchmark runs fixed, recursive, and heading chunking across the three sample PDFs and records chunk-count and size distributions without claiming retrieval-quality superiority. Live OCR and Azure tests require configured credentials and services; CI does not validate cloud credentials or network access.

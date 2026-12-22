@@ -43,7 +43,7 @@ class FallbackRouter:
         native = self.native.parse(file_bytes, filename)
         assets = prepare_pages(file_bytes, filename)
         threshold = float(self.config.get("quality", {}).get("min_confidence", 0.75))
-        needs_vision = any(asset.image_bytes for asset in assets) or native.confidence < threshold
+        needs_vision = any(asset.image_bytes or asset.embedded_images for asset in assets) or native.confidence < threshold
         if not needs_vision:
             logger.info("document_extracted", extra={"provider_used": "native",
                 "fallback_triggered": False, "overall_confidence": native.confidence,

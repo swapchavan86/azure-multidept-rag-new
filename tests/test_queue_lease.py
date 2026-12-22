@@ -11,15 +11,15 @@ class FakeQueue:
         self.updated = []
         self.fail = False
 
-    def update_message(self, message, visibility_timeout):
+    def update_message(self, message_id, pop_receipt, visibility_timeout):
         if self.fail:
             raise RuntimeError("lease update failed")
         updated = SimpleNamespace(
-            id=message.id,
+            id=message_id,
             pop_receipt=f"receipt-{len(self.updated) + 1}",
-            dequeue_count=message.dequeue_count,
+            dequeue_count=1,
         )
-        self.updated.append((updated, visibility_timeout))
+        self.updated.append((updated, pop_receipt, visibility_timeout))
         return updated
 
 
@@ -32,6 +32,7 @@ def test_queue_message_lease_renews_and_retains_latest_receipt():
         time.sleep(0.07)
 
     assert len(queue.updated) >= 2
+    assert queue.updated[0][1] == "receipt-0"
     assert lease.message.pop_receipt == queue.updated[-1][0].pop_receipt
     assert not lease.lease_lost
 

@@ -31,7 +31,8 @@ class QueueMessageLease:
             try:
                 with self._lock:
                     self._message = self.queue.update_message(
-                        self._message,
+                        self._message.id,
+                        pop_receipt=self._message.pop_receipt,
                         visibility_timeout=self.visibility_timeout,
                     )
             except Exception:

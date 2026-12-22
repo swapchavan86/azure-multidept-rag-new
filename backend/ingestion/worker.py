@@ -28,7 +28,7 @@ def run_worker():
 
     while True:
         messages = list(dispatcher.queue.receive_messages(
-            messages_per_page=1, visibility_timeout=900))
+            messages_per_page=1, visibility_timeout=3600))
         if not messages:
             time.sleep(5)
             continue

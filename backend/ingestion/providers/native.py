@@ -16,7 +16,7 @@ class NativeDocumentParser(BaseDocumentParser):
                 text=asset.text.strip(),
                 tables=tables,
                 provider=self.name,
-                warnings=["Page requires visual extraction."] if asset.image_bytes else [],
+                warnings=["Page requires visual extraction."] if asset.image_bytes or asset.embedded_images else [],
             )
             pages.append(refresh_page_confidence(page))
 

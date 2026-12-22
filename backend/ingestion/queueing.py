@@ -6,10 +6,10 @@ from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
 
 class IngestionQueue:
     """Azure Queue Storage dispatcher with Blob Storage-backed job state."""
-    def __init__(self, settings, blob_service):
+    def __init__(self, settings, blob_service, queue_client=None):
         self.settings = settings
         self.blob_service = blob_service
-        self.queue = QueueClient.from_connection_string(
+        self.queue = queue_client or QueueClient.from_connection_string(
             settings.AZURE_STORAGE_CONNECTION_STRING,
             settings.AZURE_INGESTION_QUEUE_NAME,
         )

@@ -2,6 +2,7 @@ import logging
 import os
 import yaml
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from backend.config import settings
@@ -10,6 +11,7 @@ from backend.rag_engine import classify_query_intent, execute_hybrid_search, gen
 from backend.ingestion.router import FallbackRouter
 from backend.ingestion.service import DocumentIngestionService
 from backend.ingestion.preprocessing import validate_upload
+from backend.ingestion.queueing import IngestionQueue
 from backend.ingestion.logging_config import configure_ingestion_logging
 
 configure_ingestion_logging()
@@ -25,11 +27,17 @@ def load_ingestion_config():
 
 ingestion_router = FallbackRouter(load_ingestion_config(), settings)
 ingestion_service = DocumentIngestionService(parser=ingestion_router)
+queue_service = (
+    IngestionQueue(settings, ingestion_service.blob_service)
+    if settings.INGESTION_QUEUE_ENABLED else None
+)
 
 
 @app.on_event("startup")
 async def startup_event():
     create_or_update_index()
+    if queue_service:
+        queue_service.ensure_queue()
 
 
 @app.post("/api/ingest")
@@ -42,6 +50,13 @@ async def ingest_document(
         content = await file.read()
         filename = os.path.basename(file.filename or "upload")
         validate_upload(content, filename)
+        if queue_service:
+            if not department.strip():
+                raise HTTPException(status_code=400, detail="Department is required.")
+            queued = await run_in_threadpool(
+                queue_service.enqueue, content, filename, department, chunk_strategy)
+            return JSONResponse(status_code=202, content=queued)
+
         result = await run_in_threadpool(
             ingestion_service.ingest, content, filename, department, chunk_strategy)
         return result
@@ -52,6 +67,16 @@ async def ingest_document(
     except Exception:
         logger.exception("Document ingestion failed")
         raise HTTPException(status_code=500, detail="Document ingestion failed. Check backend logs for the trace.")
+
+
+@app.get("/api/ingest/status/{job_id}")
+async def get_ingestion_status(job_id: str):
+    if not queue_service:
+        raise HTTPException(status_code=404, detail="Queue-based ingestion is disabled.")
+    status = await run_in_threadpool(queue_service.get_status, job_id)
+    if status is None:
+        raise HTTPException(status_code=404, detail="Ingestion job was not found.")
+    return status
 
 
 class ChatRequest(BaseModel):

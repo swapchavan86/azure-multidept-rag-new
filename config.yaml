@@ -4,7 +4,7 @@ quality:
 providers:
   gemini:
     enabled: true
-    model: gemini-2.5-flash
+    model: gemini-3.1-flash-lite
   anthropic:
     enabled: true
     model: claude-haiku-5-5

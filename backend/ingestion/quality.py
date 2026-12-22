@@ -10,7 +10,7 @@ def score_extraction(text: str, tables: list[ExtractedTable] | None = None) -> f
     if not clean_text and not tables:
         return 0.0
 
-    score = 0.55
+    score = 0.60
     if clean_text:
         printable = sum(1 for char in clean_text if char.isprintable() or char.isspace())
         printable_ratio = printable / max(len(clean_text), 1)

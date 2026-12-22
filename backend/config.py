@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     AZURE_SEARCH_INDEX_NAME: str = "multidept-rag-index"
     GEMINI_API_KEY: str
     ANTHROPIC_API_KEY: str
+    OPENAI_API_KEY: str | None = None
     AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT: str | None = None
     AZURE_DOCUMENT_INTELLIGENCE_KEY: str | None = None
 

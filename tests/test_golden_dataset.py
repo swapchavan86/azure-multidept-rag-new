@@ -105,3 +105,18 @@ def test_golden_dataset_executes_native_document_contracts():
             assert len(assets[0].embedded_images) == case["expected_visual_asset_count"]
             assert any("visual extraction" in warning
                        for warning in result.pages[0].warnings)
+
+
+def test_golden_dataset_schema_and_fixture_references():
+    dataset = json.loads(
+        Path(__file__).with_name("golden_dataset.json").read_text(encoding="utf-8")
+    )
+    assert dataset["version"] == 2
+    assert len(dataset["cases"]) >= 3
+    for case in dataset["cases"]:
+        assert case["id"]
+        assert case["filename"]
+        assert case["provider"] in {"native", "vision_fallback"}
+        assert case["expected_page_count"] >= 1
+        if case.get("fixture"):
+            assert (Path(__file__).with_name("fixtures") / case["fixture"]).is_file()

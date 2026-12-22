@@ -10,4 +10,4 @@ providers:
     model: gemini-2.5-flash
   anthropic:
     enabled: true
-    model: claude-3-5-haiku-latest
+    model: claude-haiku-5-5

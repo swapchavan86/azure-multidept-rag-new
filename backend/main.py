@@ -1,4 +1,3 @@
-import logging
 import os
 import yaml
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
@@ -16,8 +15,10 @@ from backend.ingestion.router import FallbackRouter
 from backend.ingestion.adapter import to_legacy_pages
 from backend.ingestion.preprocessing import validate_upload
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("api.ingestion")
+from backend.ingestion.logging_config import configure_ingestion_logging
+
+configure_ingestion_logging()
+logger = __import__("logging").getLogger("api.ingestion")
 app = FastAPI(title="Enterprise Multi-Department RAG Backend")
 
 blob_service = BlobServiceClient.from_connection_string(settings.AZURE_STORAGE_CONNECTION_STRING)

@@ -47,3 +47,13 @@ def test_enqueue_persists_pending_file_status_and_queue_message():
     assert payload["filename"] == "policy.pdf"
     assert blobs.store[payload["blob_name"]] == b"file-content"
     assert dispatcher.get_status(result["job_id"])["status"] == "queued"
+
+
+def test_invalid_job_id_returns_not_found_without_blob_lookup():
+    settings = SimpleNamespace(
+        AZURE_STORAGE_CONNECTION_STRING="UseDevelopmentStorage=true",
+        AZURE_INGESTION_QUEUE_NAME="document-ingestion",
+        AZURE_BLOB_CONTAINER_NAME="documents",
+    )
+    dispatcher = IngestionQueue(settings, FakeBlobService(), queue_client=FakeQueue())
+    assert dispatcher.get_status("not-a-uuid") is None

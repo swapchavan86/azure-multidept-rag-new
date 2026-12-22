@@ -16,9 +16,32 @@ def merge_page_extractions(native: ExtractedDocument, candidate: ExtractedDocume
     improved = False
     for native_page in native.pages:
         candidate_page = candidate_by_page.get(native_page.page_number)
-        if candidate_page and candidate_page.confidence > native_page.confidence:
-            merged_pages.append(candidate_page.model_copy(deep=True))
-            improved = True
+        if candidate_page:
+            native_text = native_page.text.strip()
+            candidate_text = candidate_page.text.strip()
+            native_table_size = sum(
+                sum(len(cell) for cell in table.headers)
+                + sum(sum(len(cell) for cell in row) for row in table.rows)
+                for table in native_page.tables
+            )
+            candidate_table_size = sum(
+                sum(len(cell) for cell in table.headers)
+                + sum(sum(len(cell) for cell in row) for row in table.rows)
+                for table in candidate_page.tables
+            )
+            preserves_native_text = not native_text or native_text in candidate_text
+            adds_content = (
+                preserves_native_text
+                and (
+                    len(candidate_text) > len(native_text)
+                    or candidate_table_size > native_table_size
+                )
+            )
+            if candidate_page.confidence > native_page.confidence or adds_content:
+                merged_pages.append(candidate_page.model_copy(deep=True))
+                improved = True
+            else:
+                merged_pages.append(native_page.model_copy(deep=True))
         else:
             merged_pages.append(native_page.model_copy(deep=True))
     merged = ExtractedDocument(

@@ -1,5 +1,4 @@
 from types import SimpleNamespace
-from backend.ingestion import providers as providers_package
 from backend.ingestion.providers import openai as openai_provider
 from backend.ingestion.preprocessing import PageAsset
 from backend.ingestion.providers.openai import OpenAIVisionParser

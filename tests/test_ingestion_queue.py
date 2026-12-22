@@ -1,58 +1,85 @@
 import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+
 from backend.ingestion.queueing import IngestionQueue
+
 
 class FakeDownload:
     def __init__(self, data):
         self.data = data
+
     def readall(self):
         return self.data
 
+
 class FakeBlob:
-    def __init__(self, store, name):
-        self.store = store
+    def __init__(self, service, name):
+        self.service = service
         self.name = name
-        self.service = getattr(store, "service", None)
+
     def upload_blob(self, data, overwrite=False):
-        self.store[self.name] = data.encode("utf-8") if isinstance(data, str) else data
-        self.store_modified(self.name)
+        self.service.store[self.name] = (
+            data.encode("utf-8") if isinstance(data, str) else data
+        )
+        self.service.modified[self.name] = datetime.now(timezone.utc)
 
-    def store_modified(self, name):
-        self.service.modified[name] = datetime.now(timezone.utc)
     def download_blob(self):
-        return FakeDownload(self.store[self.name])
+        return FakeDownload(self.service.store[self.name])
 
-class StoreDict(dict):
-    pass
+    def delete_blob(self):
+        self.service.store.pop(self.name, None)
+        self.service.modified.pop(self.name, None)
+
+
+class FakeContainer:
+    def __init__(self, service):
+        self.service = service
+
+    def list_blobs(self, name_starts_with):
+        return [
+            SimpleNamespace(name=name, last_modified=modified)
+            for name, modified in self.service.modified.items()
+            if name.startswith(name_starts_with)
+        ]
 
 
 class FakeBlobService:
     def __init__(self):
         self.store = {}
+        self.modified = {}
+
     def get_blob_client(self, container, blob):
-        return FakeBlob(self.store, blob)
+        return FakeBlob(self, blob)
+
+    def get_container_client(self, container):
+        return FakeContainer(self)
+
 
 class FakeQueue:
     def __init__(self):
         self.messages = []
+
     def send_message(self, message):
         self.messages.append(message)
 
 
-def test_enqueue_persists_pending_file_status_and_queue_message():
+def _dispatcher(blobs=None):
     settings = SimpleNamespace(
         AZURE_STORAGE_CONNECTION_STRING="UseDevelopmentStorage=true",
         AZURE_INGESTION_QUEUE_NAME="document-ingestion",
         AZURE_BLOB_CONTAINER_NAME="documents",
     )
+    return IngestionQueue(settings, blobs or FakeBlobService(), queue_client=FakeQueue())
+
+
+def test_enqueue_persists_pending_file_status_and_queue_message():
     blobs = FakeBlobService()
-    queue = FakeQueue()
-    dispatcher = IngestionQueue(settings, blobs, queue_client=queue)
+    dispatcher = _dispatcher(blobs)
     result = dispatcher.enqueue(b"file-content", "policy.pdf", "IT", "recursive")
 
     assert result["status"] == "queued"
-    payload = json.loads(queue.messages[0])
+    payload = json.loads(dispatcher.queue.messages[0])
     assert payload["job_id"] == result["job_id"]
     assert payload["filename"] == "policy.pdf"
     assert blobs.store[payload["blob_name"]] == b"file-content"
@@ -60,23 +87,13 @@ def test_enqueue_persists_pending_file_status_and_queue_message():
 
 
 def test_invalid_job_id_returns_not_found_without_blob_lookup():
-    settings = SimpleNamespace(
-        AZURE_STORAGE_CONNECTION_STRING="UseDevelopmentStorage=true",
-        AZURE_INGESTION_QUEUE_NAME="document-ingestion",
-        AZURE_BLOB_CONTAINER_NAME="documents",
-    )
-    dispatcher = IngestionQueue(settings, FakeBlobService(), queue_client=FakeQueue())
+    dispatcher = _dispatcher()
     assert dispatcher.get_status("not-a-uuid") is None
 
 
 def test_cleanup_removes_only_expired_terminal_status_blobs():
-    settings = SimpleNamespace(
-        AZURE_STORAGE_CONNECTION_STRING="UseDevelopmentStorage=true",
-        AZURE_INGESTION_QUEUE_NAME="document-ingestion",
-        AZURE_BLOB_CONTAINER_NAME="documents",
-    )
     blobs = FakeBlobService()
-    dispatcher = IngestionQueue(settings, blobs, queue_client=FakeQueue())
+    dispatcher = _dispatcher(blobs)
     old = datetime.now(timezone.utc) - timedelta(days=10)
 
     for name, state in [

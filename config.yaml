@@ -1,0 +1,13 @@
+ingestion:
+  max_file_size_mb: 25
+  render_dpi: 144
+quality:
+  min_confidence: 0.75
+  # Scores are deterministic heuristics, not calibrated probabilities.
+providers:
+  gemini:
+    enabled: true
+    model: gemini-2.5-flash
+  anthropic:
+    enabled: true
+    model: claude-3-5-haiku-latest

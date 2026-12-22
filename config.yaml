@@ -1,7 +1,10 @@
 quality:
   min_confidence: 0.75
-  # Scores are deterministic heuristics, not calibrated probabilities.
+  # Scores are deterministic completeness/structure heuristics, not calibrated probabilities.
 providers:
+  azure_document_intelligence:
+    enabled: true
+    model: prebuilt-layout
   gemini:
     enabled: true
     model: gemini-3.1-flash-lite

@@ -48,7 +48,7 @@ class AzureDocumentIntelligenceParser(BaseDocumentParser):
         # DOCX has no stable physical page boundaries in the native adapter; preserve its
         # single logical-page contract by aggregating service pages into page 1.
         if filename.lower().endswith(".docx") and page_map:
-            combined_text = "\\n".join(
+            combined_text = "\n".join(
                 page.text for _, page in sorted(page_map.items()) if page.text)
             combined_tables = [
                 table for _, page in sorted(page_map.items()) for table in page.tables

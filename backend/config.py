@@ -1,4 +1,6 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings
+
 
 class Settings(BaseSettings):
     AZURE_STORAGE_CONNECTION_STRING: str
@@ -13,10 +15,15 @@ class Settings(BaseSettings):
     AZURE_DOCUMENT_INTELLIGENCE_KEY: str | None = None
     INGESTION_QUEUE_ENABLED: bool = False
     AZURE_INGESTION_QUEUE_NAME: str = "document-ingestion"
-    INGESTION_QUEUE_MAX_DEQUEUE_COUNT: int = 3
+    INGESTION_QUEUE_MAX_DEQUEUE_COUNT: int = Field(default=3, ge=1, le=20)
+    INGESTION_QUEUE_VISIBILITY_TIMEOUT_SECONDS: int = Field(default=900, ge=60, le=3600)
+    INGESTION_QUEUE_LEASE_RENEW_INTERVAL_SECONDS: int = Field(default=300, ge=15, le=1800)
+    INGESTION_STATUS_RETENTION_DAYS: int = Field(default=7, ge=1, le=365)
+    INGESTION_STATUS_CLEANUP_INTERVAL_SECONDS: int = Field(default=86400, ge=60)
 
     class Config:
         env_file = ".env"
         extra = "ignore"
+
 
 settings = Settings()

@@ -193,3 +193,19 @@ pytest -q
 ```
 
 GitHub Actions runs the same checks on pushes to feature branches and pull requests to main.
+
+
+### Optional Azure AI Document Intelligence provider
+
+For scanned PDFs, images, and layout-heavy documents, the parser factory can use Azure AI Document Intelligence `prebuilt-layout` before Gemini and Anthropic. It maps page lines and table cells into the same structured extraction contract. The SDK call uses `DocumentIntelligenceClient.begin_analyze_document("prebuilt-layout", body=...)`.
+
+Configure these optional values in `.env` to enable it:
+
+```env
+AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://<resource-name>.cognitiveservices.azure.com/
+AZURE_DOCUMENT_INTELLIGENCE_KEY=<document-intelligence-key>
+```
+
+If either value is absent, the provider is skipped. The configured provider order is Azure Document Intelligence, Gemini, then Anthropic. See the [official Azure Python SDK layout sample](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/documentintelligence/azure-ai-documentintelligence/samples/sample_analyze_layout.py).
+
+Extraction confidence is now calculated from text readability, content completeness, and table shape. It is a deterministic quality heuristic, not a calibrated probability. The fallback router compares extraction quality per page and retains the best page result, so a vision provider does not replace a stronger native-text page.

@@ -47,8 +47,11 @@ def _extract_docx_images(file_bytes: bytes) -> list[tuple[bytes, str]]:
             for name in media_names:
                 if len(images) >= MAX_DOCX_EMBEDDED_IMAGES:
                     break
+                info = archive.getinfo(name)
+                if info.file_size <= 0 or info.file_size > MAX_DOCX_EMBEDDED_IMAGE_BYTES:
+                    continue
                 raw = archive.read(name)
-                if not raw or len(raw) > MAX_DOCX_EMBEDDED_IMAGE_BYTES:
+                if not raw:
                     continue
                 try:
                     with Image.open(io.BytesIO(raw)) as source:

@@ -1,10 +1,11 @@
 {
-  "version": 1,
-  "confidence_note": "Expected provider and extracted text are deterministic for native fixtures; confidence values are heuristics.",
+  "version": 2,
+  "confidence_note": "Scores are deterministic extraction-quality heuristics, not calibrated probabilities. Vision OCR assertions use mocked providers.",
   "cases": [
     {
       "id": "txt-native-basic",
       "filename": "policy.txt",
+      "fixture": "golden_policy.txt",
       "provider": "native",
       "expected_page_count": 1,
       "expected_text_contains": ["Policy retention period", "seven years"]
@@ -15,6 +16,13 @@
       "provider": "native",
       "expected_page_count": 1,
       "expected_table_headers": ["Control", "Owner"]
+    },
+    {
+      "id": "docx-embedded-image",
+      "filename": "report.docx",
+      "provider": "vision_fallback",
+      "expected_page_count": 1,
+      "expected_visual_asset_count": 1
     }
   ]
 }

@@ -96,6 +96,6 @@ class IngestionQueue:
                     continue
                 blob.delete_blob()
                 removed += 1
-            except ResourceNotFoundError:
+            except (ResourceNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
                 continue
         return removed

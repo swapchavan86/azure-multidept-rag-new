@@ -148,25 +148,27 @@ A document is identified by its department and filename. SHA-256 is used to dete
 ```mermaid
 sequenceDiagram
     actor User
-    participant API as Ingestion API / Worker
+    participant API as Ingestion API
     participant Blob as Blob Storage
     participant Search as Azure AI Search
+
     User->>API: Upload document
-    API->>Blob: Read active Blob and compare SHA-256
-    alt Content hash is unchanged
-        API-->>User: Return unchanged; skip extraction and indexing
-    else New or changed content
-        API->>API: Extract, chunk and embed new content
-        API->>Search: Upload new chunks with is_active=false
-        Search-->>API: Confirm all staged chunks
-        opt Previous active Blob exists
-            API->>Blob: Copy previous file to archive/{department}/{filename}/...
-            API->>Blob: Set configured archive access tier
+    API->>Blob: Read active file and calculate SHA-256
+    alt Hash is unchanged
+        API-->>User: Return unchanged status
+    else Hash has changed
+        API->>API: Extract content and create chunks
+        API->>API: Generate embeddings
+        API->>Search: Stage new chunks as inactive
+        Search-->>API: Confirm staged chunks
+        opt Previous file exists
+            API->>Blob: Copy previous file to archive
+            API->>Blob: Set archive access tier
         end
-        API->>Blob: Overwrite department/{filename} with new content and hash metadata
+        API->>Blob: Replace active file
         API->>Search: Deactivate previous chunks
-        API->>Search: Activate new version chunks
-        API->>Search: Delete obsolete previous chunks
+        API->>Search: Activate new chunks
+        API->>Search: Delete obsolete chunks
         API-->>User: Return version and archive details
     end
 ```

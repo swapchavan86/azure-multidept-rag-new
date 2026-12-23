@@ -1,4 +1,5 @@
 import logging
+import re
 from azure.storage.blob import BlobServiceClient
 from azure.search.documents import SearchClient
 from azure.core.credentials import AzureKeyCredential
@@ -36,11 +37,6 @@ class DocumentIngestionService:
         if not extracted_pages:
             raise ValueError("Document yielded no indexable text.")
 
-        blob_path = f"{department}/{filename}"
-        blob_client = self.blob_service.get_blob_client(
-            container=self.settings.AZURE_BLOB_CONTAINER_NAME, blob=blob_path)
-        blob_client.upload_blob(content, overwrite=True)
-
         chunks = process_document_chunks(extracted_pages, department, filename, chunk_strategy)
         if not chunks:
             raise ValueError("Document yielded no indexable chunks.")
@@ -61,10 +57,39 @@ class DocumentIngestionService:
             index_name=self.settings.AZURE_SEARCH_INDEX_NAME,
             credential=AzureKeyCredential(self.settings.AZURE_SEARCH_ADMIN_KEY),
         )
+        # Upsert current chunks first; only remove obsolete chunks after every new chunk succeeds.
+        escaped_department = department.replace("'", "''")
+        escaped_filename = filename.replace("'", "''")
+        existing = list(search_client.search(
+            search_text="*",
+            filter=f"department eq '{escaped_department}' and source_file eq '{escaped_filename}'",
+            select=["id"],
+        ))
+        existing_ids = {item["id"] for item in existing}
+
         results = search_client.upload_documents(documents=chunks)
         failed = [item for item in results if not item.succeeded]
         if failed:
             raise RuntimeError(f"{len(failed)} Azure AI Search document uploads failed.")
+
+        current_ids = {chunk["id"] for chunk in chunks}
+        stale_ids = existing_ids - current_ids
+        if stale_ids:
+            delete_results = search_client.delete_documents(
+                documents=[{"id": item_id} for item_id in stale_ids]
+            )
+            delete_failures = [item for item in delete_results if not item.succeeded]
+            if delete_failures:
+                logger.warning(
+                    "stale_document_chunks_cleanup_incomplete",
+                    extra={"filename": filename, "department": department,
+                           "failed_count": len(delete_failures)},
+                )
+
+        blob_path = f"{department}/{filename}"
+        blob_client = self.blob_service.get_blob_client(
+            container=self.settings.AZURE_BLOB_CONTAINER_NAME, blob=blob_path)
+        blob_client.upload_blob(content, overwrite=True)
 
         return {
             "status": "success",

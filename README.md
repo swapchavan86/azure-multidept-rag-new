@@ -94,6 +94,10 @@ flowchart TB
     EXTRACT --> CHUNK
     CHUNK --> EMBED
     EMBED --> SEARCH
+    SEARCH -->|Stage new version inactive| PROMOTION["Version promotion"]
+    PROMOTION -->|Archive previous source| ARCHIVE[("Blob archive prefix · Cool/Cold/Archive")]
+    PROMOTION -->|Replace active source| ACTIVE[("Department active document")]
+    PROMOTION -->|Activate new chunks; remove old chunks| SEARCH
     INGEST_API --> STATUS_API
     STATUS_API --> BLOB
 
@@ -136,6 +140,58 @@ sequenceDiagram
     API-->>UI: completed / failed status
     UI-->>User: Show result and clear upload form
 ```
+
+### Document versioning and archival sequence
+
+A document is identified by its department and filename. SHA-256 is used to detect content changes within that identity. A changed upload is indexed as a new version; the old source file is archived before the active Blob is replaced.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant API as Ingestion API / Worker
+    participant Blob as Blob Storage
+    participant Search as Azure AI Search
+    User->>API: Upload document
+    API->>Blob: Read active Blob and compare SHA-256
+    alt Content hash is unchanged
+        API-->>User: Return unchanged; skip extraction and indexing
+    else New or changed content
+        API->>API: Extract, chunk and embed new content
+        API->>Search: Upload new chunks with is_active=false
+        Search-->>API: Confirm all staged chunks
+        opt Previous active Blob exists
+            API->>Blob: Copy previous file to archive/{department}/{filename}/...
+            API->>Blob: Set configured archive access tier
+        end
+        API->>Blob: Overwrite department/{filename} with new content and hash metadata
+        API->>Search: Deactivate previous chunks
+        API->>Search: Activate new version chunks
+        API->>Search: Delete obsolete previous chunks
+        API-->>User: Return version and archive details
+    end
+```
+
+**Promotion and consistency notes**
+- New chunks are uploaded with `is_active=false`; chat retrieval filters to `is_active eq true` plus legacy chunks where the field is null.
+- The previous Blob is copied to the archive prefix before the active Blob is overwritten. If archive creation or active Blob upload fails, the previous active Blob is not intentionally overwritten.
+- Azure AI Search does not provide a transaction spanning all chunk updates. If a Search activation/deactivation operation partially fails after the Blob is promoted, the API reports an error; retry ingestion with the same file to reconcile the Search index.
+- This is an archive copy, not a physical move: the old active Blob remains until the replacement upload succeeds.
+- Concurrent uploads for the same department and filename should be serialized by the caller/worker. The current implementation does not provide a distributed per-document lock.
+
+### Archive configuration
+
+The following settings are optional; defaults are shown:
+
+```env
+DOCUMENT_ARCHIVE_PREFIX=archive
+ARCHIVED_BLOB_ACCESS_TIER=Cool
+```
+
+The active source is stored at `{department}/{filename}`. Archived versions are stored below `{DOCUMENT_ARCHIVE_PREFIX}/{department}/{filename}/` with a UTC timestamp and the previous content hash in the Blob name. Blob metadata records the hash, archive timestamp, original filename, and department.
+
+Supported tiers are `Hot`, `Cool`, `Cold`, and `Archive`. `Cool` is the default for retained policy versions that may need occasional access. `Archive` is an offline tier: a Blob must be rehydrated before it can be read, so do not use it if an older policy must be retrieved immediately. Tier availability and minimum-retention / early-deletion charges depend on the storage account redundancy and Azure Storage pricing rules; validate these before selecting a tier.
+
+An upload with identical bytes for the same department and filename returns `status=unchanged` and skips extraction, embeddings, and indexing. A changed file gets a content-hash-based version identity. The current identity scope is department plus filename; identical files uploaded with different names are not deduplicated.
 
 ### Query and retrieval sequence
 

@@ -26,11 +26,15 @@ An enterprise document-ingestion and knowledge-retrieval application built with 
 - Uses bounded retries and terminal job-status retention cleanup.
 - Uses at-least-once processing semantics; downstream operations must tolerate retries.
 
-### Document identity and re-ingestion
-- Chunk IDs are deterministic and scoped to the department and document name, preventing same-named documents in different departments from sharing IDs.
-- Re-ingesting a document with the same department and filename updates its current chunks and removes obsolete chunks after successful indexing.
+### Document identity, versioning and archival
+- Calculates a SHA-256 hash for each uploaded file. If the hash matches the active Blob, ingestion is skipped.
+- A changed file with the same department and filename receives a new version-specific chunk identity.
+- New chunks are staged as inactive and are excluded from RAG retrieval until the source Blob has been promoted.
+- Before replacing the active source Blob, the previous file is copied into the configured archive prefix with its content hash and archival timestamp in Blob metadata.
+- Archived blobs are assigned the configured access tier (default: Cool). The active source remains at `{department}/{filename}`.
+- After promotion, previous Search chunks are deactivated and removed; retrieval filters to active chunks. Existing legacy chunks with no active flag remain searchable for backward compatibility.
+- Identical content uploaded under a different filename is treated as a separate document; content hash is used for version detection within the same department and filename.
 - The ingestion form clears after submission and locks its controls while the job is being processed to prevent accidental repeated submissions.
-- This is a same-name re-ingestion strategy, not binary-content deduplication: identical content uploaded under different filenames is treated as a different document.
 
 ### Retrieval and grounded chat
 - Combines BM25 keyword retrieval, 768-dimensional HNSW vector search, departmental OData filtering, and Azure AI Search semantic reranking.

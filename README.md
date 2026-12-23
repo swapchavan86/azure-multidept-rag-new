@@ -1,6 +1,6 @@
 # 🏢 Enterprise Multi-Departmental RAG Platform
 
-A production-grade, cost-optimized **Retrieval-Augmented Generation (RAG)** platform designed for multi-departmental enterprise knowledge retrieval. Built using **Azure AI Search**, **Azure Blob Storage**, **Google Gemini Embeddings**, and **Anthropic Claude** reasoning engines, the system resolves cross-departmental query ambiguity while enforcing strict grounding with verifiable inline citations.
+A **Retrieval-Augmented Generation (RAG)** platform designed for multi-departmental enterprise knowledge retrieval. Built using **Azure AI Search**, **Azure Blob Storage**, **Google Gemini Embeddings**, and **Anthropic Claude** reasoning engines, the system resolves cross-departmental query ambiguity while enforcing strict grounding with verifiable inline citations.
 
 ---
 
@@ -26,7 +26,7 @@ https://github.com/user-attachments/assets/fe03bf6e-41a1-40a7-9b7b-a23c79cdc97e
 * **Hybrid & Semantic Retrieval:** Combines HNSW Vector Search (`768-dimensional` cosine similarity), BM25 keyword matching, OData departmental filtering, and Microsoft Semantic Reranking inside Azure AI Search.
 * **Cross-Department Ambiguity Resolution:** Intelligently detects ambiguous queries spanning multiple domains (e.g., asking *"What should I do if a virus is detected?"* across **IT Security** and **Health & Safety** policies) and structures responses separately by department.
 * **Zero-Hallucination Guardrails & Source Inspector:** Enforces strict context-only generation with inline chunk citations (`[Source: filename | Page: X | ChunkID: Y]`) paired with an interactive Streamlit Source Chunk Inspector.
-* **FinOps & Zero-Waste Cost Strategy:** Decouples heavy LLM compute from hourly cloud infrastructure by pairing ephemeral Azure AI Search (Basic Tier) with pay-per-token Gemini and Claude APIs—keeping full development and demo costs under **₹500**.
+* **FinOps & Zero-Waste Cost Strategy:** Decouples heavy LLM compute from hourly cloud infrastructure by pairing ephemeral Azure AI Search (Basic Tier) with pay-per-token Gemini and Claude APIs—allowing cloud resources to be created only for development and demo sessions.
 
 ---
 
@@ -202,9 +202,9 @@ Run local automated checks:
 
 ```bash
 python -m compileall -q backend tests
-pytest -q
+python -m pytest -q
 ```
 
-GitHub Actions runs these checks on feature branch pushes and pull requests to `main`.
+GitHub Actions runs dependency installation, Python compilation, and the pytest suite on feature branch pushes and pull requests to `main`.
 
 For live integration testing, use digital PDF, scanned PDF, DOCX with tables, DOCX containing embedded screenshots/charts, TXT, and PNG/JPG/WEBP files. The golden dataset now executes native TXT/DOCX extraction contracts and checks embedded-image discovery; vision-provider tests use mocks. A structural benchmark runs fixed, recursive, and heading chunking across the three sample PDFs and records chunk-count and size distributions without claiming retrieval-quality superiority. Live OCR and Azure tests require configured credentials and services; CI does not validate cloud credentials or network access.

@@ -1,6 +1,5 @@
 import hashlib
 import logging
-import re
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
@@ -42,7 +41,7 @@ class DocumentIngestionService:
         except ResourceNotFoundError:
             return None
 
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         safe_name = PurePosixPath(filename).name
         archive_name = (
             f"{self.settings.DOCUMENT_ARCHIVE_PREFIX.strip('/')}/{department}/"

@@ -1,0 +1,38 @@
+{
+  "version": 2,
+  "confidence_note": "Scores are deterministic extraction-quality heuristics, not calibrated probabilities. Vision OCR assertions use mocked providers.",
+  "chunking_benchmark": {
+    "type": "structural",
+    "note": "Compares chunk counts and size distributions only; it does not claim retrieval-quality superiority.",
+    "strategies": ["fixed", "recursive", "heading"],
+    "sample_documents": [
+      "HR_Remote_Work_Guidelines.pdf",
+      "Health_Viral_Outbreak_SOP.pdf",
+      "IT_Security_Virus_Policy.pdf"
+    ]
+  },
+  "cases": [
+    {
+      "id": "txt-native-basic",
+      "filename": "policy.txt",
+      "fixture": "golden_policy.txt",
+      "provider": "native",
+      "expected_page_count": 1,
+      "expected_text_contains": ["Policy retention period", "seven years"]
+    },
+    {
+      "id": "docx-native-table",
+      "filename": "policy.docx",
+      "provider": "native",
+      "expected_page_count": 1,
+      "expected_table_headers": ["Control", "Owner"]
+    },
+    {
+      "id": "docx-embedded-image",
+      "filename": "report.docx",
+      "provider": "vision_fallback",
+      "expected_page_count": 1,
+      "expected_visual_asset_count": 1
+    }
+  ]
+}

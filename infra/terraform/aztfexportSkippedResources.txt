@@ -1,0 +1,4 @@
+Following resources are marked to be skipped:
+
+- /subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.Storage/storageAccounts/stmultideptrag1486/blobServices/default
+- /subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.Storage/storageAccounts/stmultideptrag1486/fileServices/default

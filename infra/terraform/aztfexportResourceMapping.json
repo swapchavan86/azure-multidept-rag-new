@@ -1,0 +1,42 @@
+{
+	"/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev": {
+		"resource_id": "/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev",
+		"resource_type": "azurerm_resource_group",
+		"resource_name": "res-1"
+	},
+	"/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.CognitiveServices/accounts/di-multidept-rag-8908": {
+		"resource_id": "/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.CognitiveServices/accounts/di-multidept-rag-8908",
+		"resource_type": "azurerm_cognitive_account",
+		"resource_name": "res-1"
+	},
+	"/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.Search/searchServices/srch-multidept-rag-7881": {
+		"resource_id": "/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.Search/searchServices/srch-multidept-rag-7881",
+		"resource_type": "azurerm_search_service",
+		"resource_name": "res-1"
+	},
+	"/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.Storage/storageAccounts/stmultideptrag1486": {
+		"resource_id": "/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.Storage/storageAccounts/stmultideptrag1486",
+		"resource_type": "azurerm_storage_account",
+		"resource_name": "res-1"
+	},
+	"/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.Storage/storageAccounts/stmultideptrag1486/blobServices/default/containers/documents": {
+		"resource_id": "/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.Storage/storageAccounts/stmultideptrag1486/blobServices/default/containers/documents",
+		"resource_type": "azurerm_storage_container",
+		"resource_name": "res-1"
+	},
+	"/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.Storage/storageAccounts/stmultideptrag1486/queueServices/default": {
+		"resource_id": "/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.Storage/storageAccounts/stmultideptrag1486",
+		"resource_type": "azurerm_storage_account_queue_properties",
+		"resource_name": "res-1"
+	},
+	"/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.Storage/storageAccounts/stmultideptrag1486/queueServices/default/queues/document-ingestion": {
+		"resource_id": "https://stmultideptrag1486.queue.core.windows.net/document-ingestion",
+		"resource_type": "azurerm_storage_queue",
+		"resource_name": "res-1"
+	},
+	"/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.Storage/storageAccounts/stmultideptrag1486/tableServices/default": {
+		"resource_id": "/subscriptions/61adb8bc-8d05-4db5-b188-034d2e1a8f3b/resourceGroups/rg-multidept-rag-dev/providers/Microsoft.Storage/storageAccounts/stmultideptrag1486",
+		"resource_type": "azurerm_storage_account_table_properties",
+		"resource_name": "res-1"
+	}
+}

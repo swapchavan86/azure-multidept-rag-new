@@ -1,42 +1,44 @@
+import logging
+import os
+import yaml
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
-from azure.storage.blob import BlobServiceClient
-from azure.search.documents import SearchClient
-from azure.core.credentials import AzureKeyCredential
-from google import genai
-from google.genai import types
-import pypdf
-import io
-import docx
-
-from backend.config import settings
-from backend.chunking import process_document_chunks
-from backend.azure_search import create_or_update_index
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
+from backend.config import settings
+from backend.azure_search import create_or_update_index
 from backend.rag_engine import classify_query_intent, execute_hybrid_search, generate_grounded_response
+from backend.ingestion.router import FallbackRouter
+from backend.ingestion.service import DocumentIngestionService
+from backend.ingestion.preprocessing import validate_upload
+from backend.ingestion.queueing import IngestionQueue
+from backend.ingestion.logging_config import configure_ingestion_logging
 
+configure_ingestion_logging()
+logger = logging.getLogger("api.ingestion")
 app = FastAPI(title="Enterprise Multi-Department RAG Backend")
 
-blob_service = BlobServiceClient.from_connection_string(settings.AZURE_STORAGE_CONNECTION_STRING)
-gemini_client = genai.Client(api_key=settings.GEMINI_API_KEY)
+
+def load_ingestion_config():
+    path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "config.yaml")
+    with open(path, "r", encoding="utf-8") as config_file:
+        return yaml.safe_load(config_file) or {}
+
+
+ingestion_router = FallbackRouter(load_ingestion_config(), settings)
+ingestion_service = DocumentIngestionService(parser=ingestion_router)
+queue_service = (
+    IngestionQueue(settings, ingestion_service.blob_service)
+    if settings.INGESTION_QUEUE_ENABLED else None
+)
+
 
 @app.on_event("startup")
 async def startup_event():
     create_or_update_index()
+    if queue_service:
+        queue_service.ensure_queue()
 
-def extract_pages(file_bytes: bytes, filename: str):
-    pages = []
-    if filename.lower().endswith(".pdf"):
-        reader = pypdf.PdfReader(io.BytesIO(file_bytes))
-        for idx, page in enumerate(reader.pages):
-            text = page.extract_text() or ""
-            pages.append({"page_number": idx + 1, "text": text})
-    elif filename.lower().endswith(".docx"):
-        doc = docx.Document(io.BytesIO(file_bytes))
-        text = "\n".join([p.text for p in doc.paragraphs if p.text])
-        pages.append({"page_number": 1, "text": text})
-    else:
-        pages.append({"page_number": 1, "text": file_bytes.decode("utf-8", errors="ignore")})
-    return pages
 
 @app.post("/api/ingest")
 async def ingest_document(
@@ -46,51 +48,41 @@ async def ingest_document(
 ):
     try:
         content = await file.read()
-        
-        # 1. Store original binary in Azure Blob Storage
-        blob_path = f"{department}/{file.filename}"
-        blob_client = blob_service.get_blob_client(container=settings.AZURE_BLOB_CONTAINER_NAME, blob=blob_path)
-        blob_client.upload_blob(content, overwrite=True)
-        
-        # 2. Extract textual structure
-        extracted_pages = extract_pages(content, file.filename)
-        
-        # 3. Apply selected chunking strategy
-        chunks = process_document_chunks(extracted_pages, department, file.filename, chunk_strategy)
-        if not chunks:
-            raise HTTPException(status_code=400, detail="Document yielded no indexable text.")
-            
-        # 4. Generate batch embeddings using Google Gemini API
-        texts_to_embed = [c["content"] for c in chunks]
-        response = gemini_client.models.embed_content(
-            model="gemini-embedding-001",
-            contents=texts_to_embed,
-            config=types.EmbedContentConfig(output_dimensionality=768),
-        )
-        
-        for idx, embedding in enumerate(response.embeddings):
-            chunks[idx]["content_vector"] = embedding.values
-            
-        # 5. Upsert to Azure AI Search
-        search_client = SearchClient(
-            endpoint=settings.AZURE_SEARCH_ENDPOINT,
-            index_name=settings.AZURE_SEARCH_INDEX_NAME,
-            credential=AzureKeyCredential(settings.AZURE_SEARCH_ADMIN_KEY)
-        )
-        search_client.upload_documents(documents=chunks)
-        
-        return {
-            "status": "success",
-            "filename": file.filename,
-            "department": department,
-            "chunks_indexed": len(chunks)
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        filename = os.path.basename(file.filename or "upload")
+        validate_upload(content, filename)
+        if queue_service:
+            if not department.strip():
+                raise HTTPException(status_code=400, detail="Department is required.")
+            queued = await run_in_threadpool(
+                queue_service.enqueue, content, filename, department, chunk_strategy)
+            return JSONResponse(status_code=202, content=queued)
+
+        result = await run_in_threadpool(
+            ingestion_service.ingest, content, filename, department, chunk_strategy)
+        return result
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        logger.exception("Document ingestion failed")
+        raise HTTPException(status_code=500, detail="Document ingestion failed. Check backend logs for the trace.")
+
+
+@app.get("/api/ingest/status/{job_id}")
+async def get_ingestion_status(job_id: str):
+    if not queue_service:
+        raise HTTPException(status_code=404, detail="Queue-based ingestion is disabled.")
+    status = await run_in_threadpool(queue_service.get_status, job_id)
+    if status is None:
+        raise HTTPException(status_code=404, detail="Ingestion job was not found.")
+    return status
+
 
 class ChatRequest(BaseModel):
     query: str
     department: str = "All"
+
 
 @app.post("/api/chat")
 async def chat_endpoint(req: ChatRequest):

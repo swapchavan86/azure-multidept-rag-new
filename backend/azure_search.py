@@ -16,15 +16,17 @@ from azure.search.documents.indexes.models import (
 )
 from backend.config import settings
 
+
 def get_index_client() -> SearchIndexClient:
     return SearchIndexClient(
         endpoint=settings.AZURE_SEARCH_ENDPOINT,
         credential=AzureKeyCredential(settings.AZURE_SEARCH_ADMIN_KEY)
     )
 
+
 def create_or_update_index():
     client = get_index_client()
-    
+
     fields = [
         SimpleField(name="id", type=SearchFieldDataType.String, key=True, filterable=True),
         SearchableField(name="content", type=SearchFieldDataType.String, analyzer_name="en.microsoft"),
@@ -38,9 +40,12 @@ def create_or_update_index():
         SimpleField(name="department", type=SearchFieldDataType.String, filterable=True, facetable=True),
         SimpleField(name="source_file", type=SearchFieldDataType.String, filterable=True),
         SimpleField(name="page_number", type=SearchFieldDataType.Int32, filterable=True),
-        SimpleField(name="chunk_strategy", type=SearchFieldDataType.String, filterable=True)
+        SimpleField(name="chunk_strategy", type=SearchFieldDataType.String, filterable=True),
+        SimpleField(name="content_hash", type=SearchFieldDataType.String, filterable=True),
+        SimpleField(name="document_version", type=SearchFieldDataType.String, filterable=True),
+        SimpleField(name="is_active", type=SearchFieldDataType.Boolean, filterable=True),
     ]
-    
+
     vector_search = VectorSearch(
         algorithms=[
             HnswAlgorithmConfiguration(
@@ -52,7 +57,7 @@ def create_or_update_index():
             VectorSearchProfile(name="hnsw-profile", algorithm_configuration_name="hnsw-config")
         ]
     )
-    
+
     semantic_config = SemanticConfiguration(
         name="dept-semantic-config",
         prioritized_fields=SemanticPrioritizedFields(
@@ -61,14 +66,12 @@ def create_or_update_index():
             keywords_fields=[SemanticField(field_name="department")]
         )
     )
-    
+
     semantic_search = SemanticSearch(configurations=[semantic_config])
-    
     index = SearchIndex(
         name=settings.AZURE_SEARCH_INDEX_NAME,
         fields=fields,
         vector_search=vector_search,
         semantic_search=semantic_search
     )
-    
     client.create_or_update_index(index)

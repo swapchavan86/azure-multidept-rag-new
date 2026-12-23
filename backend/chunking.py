@@ -1,4 +1,5 @@
 import re
+import hashlib
 from typing import List, Dict, Any
 
 def apply_metadata_header(text: str, dept: str, filename: str, page: int) -> str:
@@ -83,9 +84,11 @@ def process_document_chunks(pages: List[Dict[str, Any]], dept: str, filename: st
             
         for idx, chunk_text in enumerate(raw_chunks):
             anchored_text = apply_metadata_header(chunk_text, dept, filename, p_num)
-            clean_name = re.sub(r'[^a-zA-Z0-9_-]', '_', filename)
+            document_key = hashlib.sha256(
+                f"{dept.casefold()}::{filename.casefold()}".encode("utf-8")
+            ).hexdigest()[:16]
             processed_records.append({
-                "id": f"{clean_name}-p{p_num}-c{idx}",
+                "id": f"{document_key}-p{p_num}-c{idx}",
                 "content": anchored_text,
                 "department": dept,
                 "source_file": filename,

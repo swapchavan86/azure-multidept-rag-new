@@ -22,6 +22,8 @@ CHUNKING = {
 
 if "ingestion_busy" not in st.session_state:
     st.session_state.ingestion_busy = False
+if "ingest_form_version" not in st.session_state:
+    st.session_state.ingest_form_version = 0
 
 
 def mark_ingestion_started():
@@ -63,7 +65,7 @@ st.markdown(
 left, right = st.columns([1.6, 1], gap="large")
 with left:
     st.markdown("### Upload a document")
-    with st.form("ingest_form", clear_on_submit=True):
+    with st.form(f"ingest_form_{st.session_state.ingest_form_version}", clear_on_submit=False):
         uploaded_file = st.file_uploader(
             "Choose a document",
             type=["pdf", "docx", "txt", "png", "jpg", "jpeg", "webp"],
@@ -189,6 +191,7 @@ if submitted:
             st.error(f"Unexpected API response: {exc}")
         finally:
             st.session_state.ingestion_busy = False
+            st.session_state.ingest_form_version += 1
 
         st.rerun()
 

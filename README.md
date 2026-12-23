@@ -1,170 +1,290 @@
-# 🏢 Enterprise Multi-Departmental RAG Platform
+# Enterprise Multi-Department RAG Platform
 
-A **Retrieval-Augmented Generation (RAG)** platform designed for multi-departmental enterprise knowledge retrieval. Built using **Azure AI Search**, **Azure Blob Storage**, **Google Gemini Embeddings**, and **Anthropic Claude** reasoning engines, the system resolves cross-departmental query ambiguity while enforcing strict grounding with verifiable inline citations.
+An enterprise document-ingestion and knowledge-retrieval application built with **FastAPI**, **Streamlit**, **Azure Blob Storage**, **Azure Queue Storage**, **Azure AI Search**, **Google Gemini embeddings**, and **Anthropic Claude**. It supports departmental document processing, configurable extraction providers, hybrid retrieval, query routing, and grounded answers with source citations.
 
----
+## Demo
 
-# Demo
+[Watch the application walkthrough](https://github.com/user-attachments/assets/99aefbd5-e6a2-4d3f-8cf4-77ddd8cbe4af)
 
-https://github.com/user-attachments/assets/fe03bf6e-41a1-40a7-9b7b-a23c79cdc97e
+## Capabilities
 
----
+### Document ingestion and extraction
+- Supports PDF, DOCX, TXT, PNG, JPG, JPEG, and WEBP uploads.
+- Uses native extraction first for digital PDFs, DOCX paragraphs and tables, and UTF-8 text.
+- Uses rendered-page OCR for scanned PDFs and image-only content.
+- Supports optional Azure AI Document Intelligence `prebuilt-layout` for OCR, layout, and table extraction.
+- Supports Gemini, OpenAI Responses API, and Anthropic vision providers as configured fallbacks.
+- Extracts embedded raster images from DOCX files and merges their OCR output into the document extraction result.
+- Applies image-count, image-size, and pixel-count limits to embedded DOCX media.
+- Reports the selected extraction provider, fallback status, heuristic confidence, and warnings.
 
-## Images
-<img src="assets/AzureAISearch.png" alt="AI Search Screen" width="800"/>
+### Queue-based processing
+- Supports synchronous ingestion and optional background processing through Azure Queue Storage.
+- Stores pending source files and job-status records in Azure Blob Storage.
+- Returns a job ID and exposes a status endpoint for queued, processing, retrying, completed, and failed states.
+- Renews queue-message visibility leases while long-running jobs are active.
+- Uses bounded retries and terminal job-status retention cleanup.
+- Uses at-least-once processing semantics; downstream operations must tolerate retries.
 
-<img src="assets/DocumentsInBlobStorageforAI.png" alt="Documents in blob storage" width="800"/>
+### Document identity and re-ingestion
+- Chunk IDs are deterministic and scoped to the department and document name, preventing same-named documents in different departments from sharing IDs.
+- Re-ingesting a document with the same department and filename updates its current chunks and removes obsolete chunks after successful indexing.
+- The ingestion form clears after submission and locks its controls while the job is being processed to prevent accidental repeated submissions.
+- This is a same-name re-ingestion strategy, not binary-content deduplication: identical content uploaded under different filenames is treated as a different document.
 
----
-## 🎯 Key Architectural Highlights
+### Retrieval and grounded chat
+- Combines BM25 keyword retrieval, 768-dimensional HNSW vector search, departmental OData filtering, and Azure AI Search semantic reranking.
+- Routes queries to one or more departments when the selected scope is `All`.
+- Produces context-grounded responses with inline references in the format `[Source: filename | Page: X | ChunkID: Y]`.
+- Displays retrieved source chunks, department routing, and semantic reranker scores in the Streamlit chat interface.
+- Disables chat input while a query is executing and displays a processing indicator.
 
-* **Multi-Departmental Document Lake:** Organizes source documents (`PDF`, `DOCX`, `TXT`) inside Azure Blob Storage under isolated departmental paths (`documents/{department}/{filename}`).
-* **Configurable Chunking Engine:** Supports three distinct document-splitting strategies to evaluate retrieval trade-offs:
-  * **Recursive Paragraph Chunking** (Context-preserving paragraph and sentence splits)
-  * **Fixed-Size Chunking** (Uniform character windows with configurable overlap)
-  * **Heading / Section-Based Chunking** (Structural splitting anchored to document headings)
-* **Hybrid & Semantic Retrieval:** Combines HNSW Vector Search (`768-dimensional` cosine similarity), BM25 keyword matching, OData departmental filtering, and Microsoft Semantic Reranking inside Azure AI Search.
-* **Cross-Department Ambiguity Resolution:** Intelligently detects ambiguous queries spanning multiple domains (e.g., asking *"What should I do if a virus is detected?"* across **IT Security** and **Health & Safety** policies) and structures responses separately by department.
-* **Zero-Hallucination Guardrails & Source Inspector:** Enforces strict context-only generation with inline chunk citations (`[Source: filename | Page: X | ChunkID: Y]`) paired with an interactive Streamlit Source Chunk Inspector.
-* **FinOps & Zero-Waste Cost Strategy:** Decouples heavy LLM compute from hourly cloud infrastructure by pairing ephemeral Azure AI Search (Basic Tier) with pay-per-token Gemini and Claude APIs—allowing cloud resources to be created only for development and demo sessions.
+### User interface
+- Streamlit landing page with backend connectivity check.
+- Document-ingestion page with upload validation, queue status polling, progress feedback, and error reporting.
+- Enterprise chat page with department scope, conversation history, source evidence, and query execution locking.
 
----
+## Architecture
 
-## 🏗️ System Architecture
+### End-to-end platform
 
 ```mermaid
-flowchart TD
-    subgraph Ingestion ["Phase 1: Multi-Department Ingestion"]
-        UI_Ingest["Streamlit Ingestion UI"] -->|POST /api/ingest| API_Ingest["FastAPI Backend"]
-        API_Ingest -->|Store Raw Binary| Blob[("Azure Blob Storage\ndocuments/{dept}/{file}")]
-        API_Ingest -->|Extract & Split| Chunker["Chunking Engine\n(Recursive / Fixed / Heading)"]
-        Chunker -->|Batch Text + Metadata| Gemini_Emb["Google Gemini API\n(gemini-embedding-001, 768d)"]
-        Gemini_Emb -->|Vectors + Metadata| Search_Idx[("Azure AI Search\nHNSW + Semantic Index")]
+flowchart TB
+    subgraph UI["Streamlit user interface"]
+        HOME["Home and backend check"]
+        INGEST_UI["Document ingestion"]
+        CHAT_UI["Enterprise chat and source inspector"]
     end
 
-    subgraph Retrieval ["Phase 2: Context-Aware Chat & Verification"]
-        UI_Chat["Streamlit Chat & Inspector UI"] -->|POST /api/chat| API_Chat["FastAPI Backend"]
-        API_Chat -->|1. Intent & Dept Routing| Claude_Router["Anthropic Claude\n(Query Classifier)"]
-        Claude_Router -->|2. OData Filter + Query| Search_Idx
-        Search_Idx -->|3. Top-K Reranked Chunks| Claude_Synth["Anthropic Claude\n(Grounded Synthesis)"]
-        Claude_Synth -->|4. Structured Answer + Citations| UI_Chat
+    subgraph API["FastAPI application"]
+        INGEST_API["POST /api/ingest"]
+        STATUS_API["GET /api/ingest/status/{job_id}"]
+        CHAT_API["POST /api/chat"]
+        EXTRACT["Extraction provider router"]
+        CHUNK["Chunking and metadata"]
+        EMBED["Gemini embeddings · 768 dimensions"]
+        ROUTER["Department and intent classifier"]
+        SYNTH["Grounded response generation"]
     end
+
+    subgraph AZURE["Azure data services"]
+        BLOB[("Blob Storage\nsource files and job status")]
+        QUEUE[("Azure Queue Storage")]
+        SEARCH[("Azure AI Search\nBM25 + HNSW + semantic ranker")]
+    end
+
+    WORKER["Queue ingestion worker"]
+    PROVIDERS["Native parser · Azure Document Intelligence\nGemini vision · OpenAI vision · Anthropic vision"]
+    CLAUDE["Anthropic Claude"]
+
+    HOME --> INGEST_UI
+    HOME --> CHAT_UI
+    INGEST_UI --> INGEST_API
+    INGEST_API -->|Queue enabled| BLOB
+    INGEST_API -->|Queue enabled| QUEUE
+    INGEST_API -->|Synchronous mode| EXTRACT
+    QUEUE --> WORKER
+    WORKER --> BLOB
+    WORKER --> EXTRACT
+    EXTRACT --> PROVIDERS
+    EXTRACT --> CHUNK
+    CHUNK --> EMBED
+    EMBED --> SEARCH
+    INGEST_API --> STATUS_API
+    STATUS_API --> BLOB
+
+    CHAT_UI --> CHAT_API
+    CHAT_API --> ROUTER
+    ROUTER --> SEARCH
+    SEARCH --> SYNTH
+    SYNTH --> CLAUDE
+    CLAUDE --> CHAT_UI
 ```
 
----
+### Asynchronous document-ingestion sequence
 
-## 🛠️ Tech Stack
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as Streamlit
+    participant API as FastAPI
+    participant Blob as Blob Storage
+    participant Queue as Azure Queue
+    participant Worker as Ingestion worker
+    participant Extract as Extraction and chunking
+    participant Embed as Gemini embeddings
+    participant Search as Azure AI Search
 
-| Layer | Technology | Purpose |
-| :--- | :--- | :--- |
-| **Backend API** | Python 3.11+, FastAPI, Uvicorn | Asynchronous REST endpoints (`/api/ingest`, `/api/chat`) |
-| **Frontend UI** | Streamlit | Multi-page interface for document ingestion, chat, and citation inspection |
-| **Document Storage** | Azure Blob Storage (Standard LRS) | Departmental raw file storage (`documents/{department}/{file}`) |
-| **Vector & Hybrid Search** | Azure AI Search (Basic Tier) | Unified HNSW vector index, BM25 keyword search, and Semantic Ranker |
-| **Embeddings** | Google Gemini API (`gemini-embedding-001`) | 768-dimensional dense text embeddings (`output_dimensionality=768`) |
-| **Reasoning & Routing** | Anthropic Claude API | Query intent disambiguation and strictly grounded answer synthesis |
-| **Document Parsing** | `pypdf`, `python-docx` | Page-level text extraction with page number tracking |
+    User->>UI: Select file, department and chunk strategy
+    UI->>API: POST /api/ingest
+    API->>Blob: Save pending source file and queued status
+    API->>Queue: Enqueue job
+    API-->>UI: 202 Accepted with job_id
+    UI->>API: Poll job status
+    Worker->>Queue: Receive message and acquire visibility lease
+    Worker->>Blob: Read pending source file
+    Worker->>Extract: Extract, normalize and chunk
+    Extract->>Embed: Generate vectors
+    Embed-->>Extract: 768-dimensional vectors
+    Extract->>Search: Upsert document chunks
+    Worker->>Blob: Update terminal status and remove pending source
+    Worker->>Queue: Delete completed message
+    API-->>UI: completed / failed status
+    UI-->>User: Show result and clear upload form
+```
 
----
+### Query and retrieval sequence
 
-## 📂 Project Structure
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as Streamlit chat
+    participant API as FastAPI
+    participant Claude as Claude classifier
+    participant Search as Azure AI Search
+    participant LLM as Claude answer generation
+
+    User->>UI: Submit question and department scope
+    UI->>UI: Lock chat input and show spinner
+    UI->>API: POST /api/chat
+    API->>Claude: Classify intent and target departments
+    Claude-->>API: Department routing
+    API->>Search: Hybrid keyword and vector query
+    Search-->>API: Top-K semantically reranked chunks
+    API->>LLM: Question plus retrieved evidence
+    LLM-->>API: Grounded answer with chunk citations
+    API-->>UI: Answer, classification and source chunks
+    UI->>UI: Restore chat input and render evidence
+```
+
+## Technology stack
+
+| Area | Technology | Responsibility |
+|---|---|---|
+| API | Python, FastAPI, Uvicorn | Ingestion, status, and chat endpoints |
+| UI | Streamlit | Upload, job progress, chat, and source inspection |
+| Object storage | Azure Blob Storage | Source files, pending files, and job status |
+| Queue | Azure Queue Storage | Background ingestion dispatch |
+| Worker | Python worker process | Queue consumption, lease renewal, retry, cleanup |
+| Search | Azure AI Search | BM25, HNSW vector search, filters, semantic reranking |
+| Embeddings | Google Gemini `gemini-embedding-001` | 768-dimensional document and query vectors |
+| Reasoning | Anthropic Claude | Department classification and grounded response generation |
+| Optional extraction | Azure AI Document Intelligence | Layout, OCR, and table extraction |
+| Optional vision | OpenAI Responses API | Vision-based extraction fallback |
+| Infrastructure | ARM JSON, Terraform | Exported Azure resource definitions |
+
+## Repository structure
 
 ```text
-azure-multidept-rag/
-├── .env.example
-├── requirements.txt
-├── README.md
-├── config.yaml
+azure-multidept-rag-new/
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+├── assets/
+│   ├── AzureAISearch.png
+│   └── DocumentsInBlobStorageforAI.png
 ├── backend/
-│   ├── main.py
-│   ├── config.py
+│   ├── ingestion/
+│   │   ├── providers/
+│   │   ├── adapter.py
+│   │   ├── lease.py
+│   │   ├── preprocessing.py
+│   │   ├── queueing.py
+│   │   ├── router.py
+│   │   ├── service.py
+│   │   └── worker.py
 │   ├── azure_search.py
 │   ├── chunking.py
-│   ├── rag_engine.py
-│   └── ingestion/
-└── frontend/
-    ├── app.py
-    └── pages/
+│   ├── config.py
+│   ├── main.py
+│   └── rag_engine.py
+├── frontend/
+│   ├── pages/
+│   │   ├── 1_Document_Ingestion.py
+│   │   └── 2_Enterprise_Chat.py
+│   └── app.py
+├── infra/
+│   ├── arm/
+│   │   └── template.json
+│   └── terraform/
+│       ├── provider.tf
+│       ├── terraform.tf
+│       ├── .terraform.lock.hcl
+│       ├── aztfexportResourceMapping.json
+│       └── aztfexportSkippedResources.txt
+├── tests/
+├── .env.example
+├── config.yaml
+├── Dockerfile
+├── docker-compose.yml
+└── requirements.txt
 ```
 
----
+## Local setup
 
-## 🚀 Local Setup & Execution Guide
+### Prerequisites
 
-### 1. Prerequisites
-* Python 3.11 or higher
-* An active **Azure Subscription** with:
-  * **Azure Storage Account** (with a private container named `documents`)
-  * **Azure AI Search** (Basic Tier with Semantic Ranker enabled)
-* API Keys for **Google AI Studio (Gemini)** and **Anthropic Console (Claude)**
+- Python 3.11 or later.
+- Azure Storage Account with a private Blob container named `documents`.
+- Azure AI Search service with semantic ranking enabled.
+- Google Gemini API key.
+- Anthropic API key.
+- Azure Queue Storage when background ingestion is enabled.
+- Azure AI Document Intelligence and OpenAI credentials are optional.
 
-### 2. Clone & Configure Environment
+### Configure the application
+
+Clone the repository and create a virtual environment:
 
 ```bash
-git clone https://github.com/<your-username>/azure-multidept-rag.git
-cd azure-multidept-rag
+git clone https://github.com/swapchavan86/azure-multidept-rag-new.git
+cd azure-multidept-rag-new
 python -m venv .venv
 ```
 
+Activate the environment.
+
 Windows PowerShell:
+
 ```powershell
 .\.venv\Scripts\Activate.ps1
 ```
 
 macOS / Linux:
+
 ```bash
 source .venv/bin/activate
-pip install -r requirements.txt
 ```
 
-### 3. Configure `.env`
+Install dependencies:
 
-Copy `.env.example` to `.env` and populate Azure, Gemini and Anthropic credentials. Azure Document Intelligence and OpenAI are optional.
+```bash
+python -m pip install -r requirements.txt
+```
 
-### 4. Run Backend & Frontend
+Copy `.env.example` to `.env` and configure the Azure Storage, Azure AI Search, Gemini, and Anthropic settings. Configure optional Azure Document Intelligence and OpenAI settings only when those providers are required. Never commit `.env`, credentials, connection strings, API keys, or Terraform state files.
 
-Backend:
+### Run the backend
+
 ```bash
 uvicorn backend.main:app --reload --port 8000
 ```
 
-Frontend:
+API documentation: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+
+### Run the Streamlit frontend
+
+In a second terminal with the virtual environment activated:
+
 ```bash
 streamlit run frontend/app.py --server.port 8501
 ```
 
-API documentation: `http://127.0.0.1:8000/docs`; UI: `http://localhost:8501`.
+Open [http://localhost:8501](http://localhost:8501). If the API is hosted elsewhere, set `RAG_API_URL` to the backend base URL.
 
----
+## Queue configuration
 
-## Multi-Provider Document Extraction
-
-The ingestion API uses a parser abstraction before the existing chunking and indexing pipeline.
-
-- Native extraction first: digital PDF text, DOCX paragraphs and tables, and UTF-8 TXT.
-- Scanned PDF and image pages: PyMuPDF rendering followed by the configured vision providers.
-- Optional Azure AI Document Intelligence `prebuilt-layout` for OCR and table extraction.
-- Gemini, OpenAI Responses API, and Anthropic vision fallback providers.
-- Backward-compatible indexing: the existing chunking module, Gemini 768-dimensional embeddings, Azure Blob path convention, and Azure AI Search schema are retained.
-- Extraction response includes provider, fallback flag, heuristic confidence, and warnings.
-
-Confidence values are deterministic heuristics, not calibrated probabilities. DOCX page numbering is represented as one logical page because DOCX does not provide stable physical page boundaries in this parser. Embedded raster images in DOCX files are extracted from the package and passed to the configured vision fallback providers; OCR text and detected tables are merged into that single logical page. Extraction is bounded to 20 raster images per DOCX, 5 MB uncompressed per image, and 25 megapixels per image. SVG and malformed/unsupported media are skipped.
-
-### Optional provider configuration
-
-```env
-AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://<resource-name>.cognitiveservices.azure.com/
-AZURE_DOCUMENT_INTELLIGENCE_KEY=<document-intelligence-key>
-OPENAI_API_KEY=<openai-api-key>
-```
-
-Provider order is Azure Document Intelligence, Gemini, OpenAI, then Anthropic. Azure Document Intelligence and OpenAI are skipped when their credentials are not configured. Model names and quality threshold are configured in `config.yaml`.
-
----
-
-## Optional asynchronous ingestion with Azure Queue Storage
-
-Synchronous ingestion remains the default. Enable background processing with:
+Synchronous ingestion is the default. To enable Azure Queue Storage background processing, configure the following in `.env`:
 
 ```env
 INGESTION_QUEUE_ENABLED=true
@@ -176,35 +296,54 @@ INGESTION_STATUS_RETENTION_DAYS=7
 INGESTION_STATUS_CLEANUP_INTERVAL_SECONDS=86400
 ```
 
-The API stores the uploaded file in the existing Blob container, enqueues a job, and returns HTTP `202` with a `job_id`. Poll `GET /api/ingest/status/{job_id}` for `queued`, `processing`, `retrying`, `completed`, or `failed`.
-
-The worker renews the queue message visibility lease every 300 seconds by default, preventing long-running extraction/embedding jobs from becoming visible to another worker while the current worker still owns them. If lease renewal fails, the worker does not delete or mark the message complete; the message can become visible again and be retried. Processing is therefore at-least-once, not exactly-once. Ensure document chunk IDs and downstream writes remain safe for retries.
-
-Terminal job status blobs (`completed` and `failed`) are removed after the configured retention period. Active or retrying statuses are retained. Cleanup runs at worker startup and then at the configured interval. Pending source blobs are removed after successful completion or terminal failure.
-
-Run the worker separately:
+Start the worker in a separate terminal:
 
 ```bash
 python -m backend.ingestion.worker
 ```
 
-Or start the optional Docker Compose worker profile:
+Alternatively, start the queue worker with the Docker Compose profile:
 
 ```bash
 docker compose --profile queue up --build
 ```
 
----
+The API creates the queue when queue mode is enabled. The worker renews message visibility while processing. Processing is at-least-once; a job may be retried after a worker interruption or lease loss. The worker retains terminal status records for the configured period and removes pending source blobs after terminal processing.
 
-## Verification
+## Extraction provider configuration
 
-Run local automated checks:
+Provider settings and model names are maintained in `config.yaml`. The extraction pipeline attempts native parsing first and invokes configured OCR or vision providers when required. Optional provider credentials are configured through environment variables:
+
+```env
+AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://<resource-name>.cognitiveservices.azure.com/
+AZURE_DOCUMENT_INTELLIGENCE_KEY=<document-intelligence-key>
+OPENAI_API_KEY=<openai-api-key>
+```
+
+The extraction adapter preserves the existing chunking and indexing contract. DOCX is represented as one logical page because physical page boundaries are not stable in the parser. Embedded raster images are extracted and sent through the configured vision fallback; unsupported SVG and malformed media are skipped.
+
+## Azure infrastructure exports
+
+The `infra/arm/template.json` file contains the exported ARM template. The `infra/terraform/` directory contains the exported Terraform provider and resource configuration, lock file, resource mapping, and skipped-resource report.
+
+These files are **exports of the development environment for documentation and infrastructure reference**. They should be reviewed and parameterized before reuse in another subscription or environment. The export report identifies Storage Blob Service and File Service child resources that were skipped by the export. The templates are not a complete deployment guarantee and do not include Terraform state. Do not commit state files, plan files, environment files, or credentials.
+
+## Validation
+
+Run Python compilation and automated tests:
 
 ```bash
 python -m compileall -q backend tests
 python -m pytest -q
 ```
 
-GitHub Actions runs dependency installation, Python compilation, and the pytest suite on feature branch pushes and pull requests to `main`.
+GitHub Actions runs dependency installation, Python compilation, and pytest on feature branch pushes and pull requests targeting `main`. Cloud integration tests require configured Azure and model-provider resources; provider calls are mocked in the automated test suite where applicable.
 
-For live integration testing, use digital PDF, scanned PDF, DOCX with tables, DOCX containing embedded screenshots/charts, TXT, and PNG/JPG/WEBP files. The golden dataset now executes native TXT/DOCX extraction contracts and checks embedded-image discovery; vision-provider tests use mocks. A structural benchmark runs fixed, recursive, and heading chunking across the three sample PDFs and records chunk-count and size distributions without claiming retrieval-quality superiority. Live OCR and Azure tests require configured credentials and services; CI does not validate cloud credentials or network access.
+## Known limitations
+
+- Extraction confidence values are deterministic heuristics, not calibrated probabilities.
+- DOCX page numbering is represented as one logical page.
+- SVG and malformed or unsupported embedded media are skipped.
+- Queue delivery is at-least-once rather than exactly-once.
+- The exported Azure templates omit the Storage child resources listed in `infra/terraform/aztfexportSkippedResources.txt`.
+- Re-ingestion replacement is keyed by department and filename; it does not perform content-hash deduplication across different filenames.

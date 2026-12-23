@@ -1,0 +1,209 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "accounts_di_multidept_rag_8908_name": {
+      "type": "String"
+    },
+    "searchServices_srch_multidept_rag_7881_name": {
+      "type": "String"
+    },
+    "storageAccounts_stmultideptrag1486_name": {
+      "type": "String"
+    }
+  },
+  "resources": [
+    {
+      "apiVersion": "2026-09-15-preview",
+      "kind": "FormRecognizer",
+      "location": "centralindia",
+      "name": "[parameters('accounts_di_multidept_rag_8908_name')]",
+      "properties": {
+        "a365LoggingEnabled": true,
+        "allowProjectManagement": false,
+        "publicNetworkAccess": "Enabled"
+      },
+      "sku": {
+        "name": "S0"
+      },
+      "type": "Microsoft.CognitiveServices/accounts"
+    },
+    {
+      "apiVersion": "2026-11-01",
+      "location": "Central India",
+      "name": "[parameters('searchServices_srch_multidept_rag_7881_name')]",
+      "properties": {
+        "authOptions": {
+          "aadOrApiKey": {
+            "aadAuthFailureMode": "http401WithBearerChallenge"
+          }
+        },
+        "computeType": "Default",
+        "dataExfiltrationProtections": [],
+        "disableLocalAuth": false,
+        "encryptionWithCmk": {
+          "enforcement": "Unspecified"
+        },
+        "endpoint": "[concat('https://', parameters('searchServices_srch_multidept_rag_7881_name'), '.search.windows.net')]",
+        "hostingMode": "default",
+        "knowledgeRetrieval": "free",
+        "networkRuleSet": {
+          "bypass": "None",
+          "ipRules": []
+        },
+        "partitionCount": 1,
+        "publicNetworkAccess": "Enabled",
+        "replicaCount": 1,
+        "semanticSearch": "free",
+        "upgradeAvailable": "notAvailable"
+      },
+      "sku": {
+        "name": "basic"
+      },
+      "type": "Microsoft.Search/searchServices"
+    },
+    {
+      "apiVersion": "2026-09-01",
+      "kind": "StorageV2",
+      "location": "centralindia",
+      "name": "[parameters('storageAccounts_stmultideptrag1486_name')]",
+      "properties": {
+        "accessTier": "Hot",
+        "allowBlobPublicAccess": false,
+        "allowCrossTenantDelegationSas": false,
+        "allowCrossTenantReplication": false,
+        "encryption": {
+          "keySource": "Microsoft.Storage",
+          "services": {
+            "blob": {
+              "enabled": true,
+              "keyType": "Account"
+            },
+            "file": {
+              "enabled": true,
+              "keyType": "Account"
+            }
+          }
+        },
+        "minimumTlsVersion": "TLS1_2",
+        "networkAcls": {
+          "bypass": "None",
+          "defaultAction": "Allow",
+          "ipRules": [],
+          "ipv6Rules": [],
+          "virtualNetworkRules": []
+        },
+        "supportsHttpsTrafficOnly": true
+      },
+      "sku": {
+        "name": "Standard_LRS",
+        "tier": "Standard"
+      },
+      "type": "Microsoft.Storage/storageAccounts"
+    },
+    {
+      "apiVersion": "2026-09-01",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccounts_stmultideptrag1486_name'))]"
+      ],
+      "name": "[concat(parameters('storageAccounts_stmultideptrag1486_name'), '/default')]",
+      "properties": {
+        "cors": {
+          "corsRules": []
+        },
+        "deleteRetentionPolicy": {
+          "allowPermanentDelete": false,
+          "enabled": false
+        },
+        "staticWebsite": {
+          "enabled": false
+        }
+      },
+      "sku": {
+        "name": "Standard_LRS",
+        "tier": "Standard"
+      },
+      "type": "Microsoft.Storage/storageAccounts/blobServices"
+    },
+    {
+      "apiVersion": "2026-09-01",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccounts_stmultideptrag1486_name'))]"
+      ],
+      "name": "[concat(parameters('storageAccounts_stmultideptrag1486_name'), '/default')]",
+      "properties": {
+        "cors": {
+          "corsRules": []
+        },
+        "protocolSettings": {
+          "smb": {}
+        },
+        "shareDeleteRetentionPolicy": {
+          "days": 7,
+          "enabled": true
+        }
+      },
+      "sku": {
+        "name": "Standard_LRS",
+        "tier": "Standard"
+      },
+      "type": "Microsoft.Storage/storageAccounts/fileServices"
+    },
+    {
+      "apiVersion": "2026-09-01",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccounts_stmultideptrag1486_name'))]"
+      ],
+      "name": "[concat(parameters('storageAccounts_stmultideptrag1486_name'), '/default')]",
+      "properties": {
+        "cors": {
+          "corsRules": []
+        }
+      },
+      "type": "Microsoft.Storage/storageAccounts/queueServices"
+    },
+    {
+      "apiVersion": "2026-09-01",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccounts_stmultideptrag1486_name'))]"
+      ],
+      "name": "[concat(parameters('storageAccounts_stmultideptrag1486_name'), '/default')]",
+      "properties": {
+        "cors": {
+          "corsRules": []
+        }
+      },
+      "type": "Microsoft.Storage/storageAccounts/tableServices"
+    },
+    {
+      "apiVersion": "2026-09-01",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices', parameters('storageAccounts_stmultideptrag1486_name'), 'default')]",
+        "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccounts_stmultideptrag1486_name'))]"
+      ],
+      "name": "[concat(parameters('storageAccounts_stmultideptrag1486_name'), '/default/documents')]",
+      "properties": {
+        "defaultEncryptionScope": "$account-encryption-key",
+        "denyEncryptionScopeOverride": false,
+        "immutableStorageWithVersioning": {
+          "enabled": false
+        },
+        "publicAccess": "None"
+      },
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers"
+    },
+    {
+      "apiVersion": "2026-09-01",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/queueServices', parameters('storageAccounts_stmultideptrag1486_name'), 'default')]",
+        "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccounts_stmultideptrag1486_name'))]"
+      ],
+      "name": "[concat(parameters('storageAccounts_stmultideptrag1486_name'), '/default/document-ingestion')]",
+      "properties": {
+        "metadata": {}
+      },
+      "type": "Microsoft.Storage/storageAccounts/queueServices/queues"
+    }
+  ],
+  "variables": {}
+}

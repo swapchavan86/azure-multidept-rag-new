@@ -54,6 +54,15 @@ if "last_classification" not in st.session_state:
     st.session_state.last_classification = None
 if "last_error" not in st.session_state:
     st.session_state.last_error = None
+if "chat_busy" not in st.session_state:
+    st.session_state.chat_busy = False
+if "pending_query" not in st.session_state:
+    st.session_state.pending_query = None
+
+
+def queue_chat_query():
+    st.session_state.pending_query = st.session_state.chat_prompt
+    st.session_state.chat_busy = True
 
 st.markdown(
     """
@@ -93,9 +102,16 @@ with chat_col:
     )
     st.markdown("</div>", unsafe_allow_html=True)
 
-    prompt = st.chat_input("Ask a question about your organization's documents...")
+    st.chat_input(
+        "Processing your previous question..." if st.session_state.chat_busy
+        else "Ask a question about your organization's documents...",
+        key="chat_prompt",
+        disabled=st.session_state.chat_busy,
+        on_submit=queue_chat_query,
+    )
 
-    if prompt:
+    if st.session_state.pending_query:
+        prompt = st.session_state.pending_query
         st.session_state.messages.append({"role": "user", "content": prompt})
         st.session_state.last_error = None
 
@@ -128,6 +144,11 @@ with chat_col:
             st.session_state.last_error = f"Cannot connect to the backend at {API_URL}. Details: {exc}"
         except (ValueError, TypeError) as exc:
             st.session_state.last_error = str(exc)
+        finally:
+            st.session_state.pending_query = None
+            st.session_state.chat_busy = False
+
+        st.rerun()
 
     if not st.session_state.messages:
         st.markdown(

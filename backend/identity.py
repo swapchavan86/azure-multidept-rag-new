@@ -20,6 +20,10 @@ class IdentityContext:
     def is_admin(self) -> bool:
         return "rag.admin" in self.roles
 
+    @property
+    def is_employee(self) -> bool:
+        return "rag.employee" in self.roles
+
 
 def _as_string_set(value, claim_name: str) -> frozenset[str]:
     if value is None:
@@ -37,20 +41,29 @@ def identity_from_claims(claims: dict) -> IdentityContext:
     subject = claims.get("sub")
     if not isinstance(subject, str) or not subject.strip():
         raise ValueError("Token is missing a valid subject claim.")
-    roles = _as_string_set(claims.get("roles", claims.get("role")), "roles")
+    roles = frozenset(
+        role.casefold() for role in
+        _as_string_set(claims.get("roles", claims.get("role")), "roles")
+    )
     raw_departments = _as_string_set(
         claims.get("departments", claims.get("department")), "departments"
     )
+    role_departments = {
+        role.removeprefix("rag.department.").upper()
+        for role in roles if role.startswith("rag.department.")
+    }
+    combined_departments = set(raw_departments) | role_departments
     departments = (
-        frozenset(validate_target_departments(list(raw_departments)))
-        if raw_departments else frozenset()
+        frozenset(validate_target_departments(list(combined_departments)))
+        if combined_departments else frozenset()
     )
     return IdentityContext(subject.strip(), roles, departments)
 
 
 def authorize_ingestion(identity: IdentityContext, department: str) -> None:
     department = normalize_department(department)
-    if not identity.is_admin and "rag.ingest" not in identity.roles:
+    department_role = f"rag.department.{department.casefold()}"
+    if not identity.is_admin and "rag.ingest" not in identity.roles and department_role not in identity.roles:
         raise PermissionError("The caller does not have document-ingestion permission.")
     if not identity.is_admin and department not in identity.departments:
         raise PermissionError("The caller is not authorized for this department.")
@@ -58,7 +71,7 @@ def authorize_ingestion(identity: IdentityContext, department: str) -> None:
 
 def authorize_department_read(identity: IdentityContext, department: str) -> None:
     department = normalize_department(department)
-    if not identity.is_admin and department not in identity.departments:
+    if not identity.is_admin and not identity.is_employee and department not in identity.departments:
         raise PermissionError("The caller is not authorized for this department.")
 
 
@@ -68,10 +81,10 @@ def authorize_chat_scope(
     requested = normalize_department(requested_department, allow_all=True)
     classified = validate_target_departments(classified_departments)
     if requested != "All":
-        if not identity.is_admin and requested not in identity.departments:
+        if not identity.is_admin and not identity.is_employee and requested not in identity.departments:
             raise PermissionError("The caller is not authorized for this department.")
         return [requested]
-    if identity.is_admin:
+    if identity.is_admin or identity.is_employee:
         return classified
     allowed = [department for department in classified if department in identity.departments]
     if not allowed:

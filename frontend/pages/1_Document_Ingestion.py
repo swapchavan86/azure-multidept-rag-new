@@ -4,13 +4,10 @@ import time
 import requests
 import streamlit as st
 from frontend.api_client import api_headers
+from frontend.auth import require_auth
 
-st.set_page_config(
-    page_title="Document Ingestion",
-    page_icon="📄",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
+identity = require_auth()
+
 
 API_BASE = os.getenv("RAG_API_URL", "http://127.0.0.1:8000").rstrip("/")
 API_URL = API_BASE + "/api/ingest"
@@ -18,6 +15,9 @@ BULK_API_URL = API_URL + "/bulk"
 BULK_STATUS_URL = API_URL + "/status/bulk"
 API_HEADERS = api_headers()
 DEPARTMENTS = ["IT", "Health", "HR", "Finance"]
+if not identity.get("is_admin") and not identity.get("departments"):
+    st.error("Your account does not have document-ingestion access.")
+    st.stop()
 CHUNKING = {
     "recursive": "Recursive paragraph-based (recommended)",
     "fixed": "Fixed size (500 characters, 50 overlap)",
@@ -77,9 +77,18 @@ with left:
             help="Upload up to 20 documents per batch. Supported formats: PDF, DOCX, TXT, PNG, JPG, JPEG and WEBP.",
             disabled=st.session_state.ingestion_busy,
         )
-        department = st.selectbox(
-            "Department", DEPARTMENTS, disabled=st.session_state.ingestion_busy
-        )
+        if identity.get("is_admin"):
+            department = st.selectbox(
+                "Department", DEPARTMENTS, disabled=st.session_state.ingestion_busy
+            )
+        else:
+            allowed_departments = identity.get("departments", [])
+            department = (
+                allowed_departments[0] if len(allowed_departments) == 1
+                else st.selectbox("Your department", allowed_departments,
+                                  disabled=st.session_state.ingestion_busy)
+            )
+            st.caption(f"Department is enforced by your Microsoft Entra role: {department}.")
         chunk_strategy = st.selectbox(
             "Chunking strategy",
             list(CHUNKING),

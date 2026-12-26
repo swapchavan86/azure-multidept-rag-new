@@ -44,4 +44,4 @@ def test_upload_validation_accepts_valid_docx_package():
 
 def test_upload_validation_rejects_invalid_utf8_text():
     with pytest.raises(ValueError, match="UTF-8"):
-        validate_upload(b"\\xff\\xfe", "policy.txt")
+        validate_upload(b"\xff\xfe", "policy.txt")

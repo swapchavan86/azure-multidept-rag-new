@@ -380,16 +380,16 @@ This is a portfolio project, not a production deployment. All implementation and
 ### New approved workstreams
 
 #### Phase 10 — Cost-conscious queue reliability
-**Status:** [x] Existing Azure Queue Storage retained as the portfolio default; Service Bus migration deferred to avoid unnecessary recurring cost.
+**Status:** [~] Cost decision complete; additional queue failure-injection tests remain pending.
 
-- [x] 13.1 Keep Azure Queue Storage as the default broker. Existing Blob-backed outbox/recovery, deterministic job IDs, bounded retries, DLQ, lease renewal, and idempotent processing already cover the portfolio workload.
-- [x] 13.2 Record the Service Bus trade-off: Basic lacks broker-side duplicate detection; Standard adds a recurring namespace base charge. Neither is required for the current portfolio use case.
-- [ ] 13.3 Introduce a broker abstraction only if a second broker is genuinely needed; do not add abstraction/framework complexity speculatively.
-- [ ] 13.4 Add further failure-injection tests for send acknowledgement ambiguity, worker crash between indexing and message settlement, and DLQ recovery.
-- [ ] 13.5 Keep queue payloads metadata-only and store source bytes in Blob Storage.
-- [x] 13.6 Keep normal CI fully mocked and resource-free.
-- [ ] 13.7 Add a Service Bus Standard adapter only as an explicit future upgrade if sessions, topics, transactions, or broker-side duplicate detection become required.
-- [x] 13.8 Add a PowerShell E2E runner that executes an explicit user-supplied test command and deletes only the explicitly named, correctly tagged portfolio test resource group in a finally block. It is opt-in and does not provision resources.
+- [x] 10.1 Keep Azure Queue Storage as the default broker. Existing Blob-backed outbox/recovery, deterministic job IDs, bounded retries, DLQ, lease renewal, and idempotent processing already cover the portfolio workload.
+- [x] 10.2 Record the Service Bus trade-off: Basic lacks broker-side duplicate detection; Standard adds a recurring namespace base charge. Neither is required for the current portfolio use case.
+- [ ] 10.3 Introduce a broker abstraction only if a second broker is genuinely needed; do not add abstraction/framework complexity speculatively.
+- [ ] 10.4 Add further failure-injection tests for send acknowledgement ambiguity, worker crash between indexing and message settlement, and DLQ recovery.
+- [ ] 10.5 Keep queue payloads metadata-only and store source bytes in Blob Storage.
+- [x] 10.6 Keep normal CI fully mocked and resource-free.
+- [ ] 10.7 Add a Service Bus Standard adapter only as an explicit future upgrade if sessions, topics, transactions, or broker-side duplicate detection become required.
+- [x] 10.8 Add a PowerShell E2E runner that executes an explicit user-supplied test command and deletes only the explicitly named, correctly tagged portfolio test resource group in a finally block. It is opt-in and does not provision resources.
 
 **Acceptance:** Offline CI provisions nothing; queue idempotency/recovery tests pass; E2E cleanup is guarded and cannot target an unmarked resource group.
 

@@ -33,7 +33,8 @@ def test_terraform_declares_api_and_public_client_applications_and_roles():
     assert 'resource "azuread_app_role_assignment" "department_access"' in terraform
     assert 'value                = "rag.admin"' in terraform
     assert 'value                = "rag.employee"' in terraform
-    assert "var.tenant_id" in variables
+    assert "variable \"tenant_id\"" in variables
+    assert "tenant_id = var.tenant_id" in (root / "provider.tf").read_text(encoding="utf-8")
     assert "var.subscription_id" in (root / "provider.tf").read_text(encoding="utf-8")
     assert "entra_api_audience" in outputs
     assert "entra_frontend_client_id" in outputs

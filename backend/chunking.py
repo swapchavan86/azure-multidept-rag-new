@@ -59,8 +59,18 @@ def chunk_recursive(text: str, max_chars: int = 600, overlap: int = 80) -> List[
             break
 
         next_start = max(start + 1, end - overlap)
-        while next_start < end and text[next_start].isspace():
-            next_start += 1
+        if next_start < end:
+            # Keep token boundaries intact when the overlap target lands inside a word.
+            previous_whitespace = max(
+                text.rfind(" ", start + 1, next_start + 1),
+                text.rfind("\\n", start + 1, next_start + 1),
+                text.rfind("\\t", start + 1, next_start + 1),
+            )
+            if previous_whitespace > start:
+                next_start = previous_whitespace + 1
+            else:
+                while next_start < end and text[next_start].isspace():
+                    next_start += 1
         start = next_start
 
     return chunks

@@ -77,7 +77,7 @@ def validate_upload(file_bytes: bytes, filename: str) -> str:
         ".pdf": file_bytes.startswith(b"%PDF-"),
         ".png": file_bytes.startswith(b"\x89PNG\r\n\x1a\n"),
         ".jpg": file_bytes.startswith(b"\xff\xd8\xff"),
-        ".jpeg": file_bytes.startswith(b"\\xff\\xd8\\xff"),
+        ".jpeg": file_bytes.startswith(b"\xff\xd8\xff"),
         ".webp": (
             len(file_bytes) >= 12
             and file_bytes.startswith(b"RIFF")

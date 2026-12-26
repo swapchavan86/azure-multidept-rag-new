@@ -3,6 +3,7 @@ import time
 
 import requests
 import streamlit as st
+from frontend.api_client import api_headers
 
 st.set_page_config(
     page_title="Document Ingestion",
@@ -15,6 +16,7 @@ API_BASE = os.getenv("RAG_API_URL", "http://127.0.0.1:8000").rstrip("/")
 API_URL = API_BASE + "/api/ingest"
 BULK_API_URL = API_URL + "/bulk"
 BULK_STATUS_URL = API_URL + "/status/bulk"
+API_HEADERS = api_headers()
 DEPARTMENTS = ["IT", "Health", "HR", "Finance"]
 CHUNKING = {
     "recursive": "Recursive paragraph-based (recommended)",
@@ -125,7 +127,7 @@ if submitted:
         try:
             with st.spinner(f"Uploading {len(uploaded_files)} document(s) and starting ingestion..."):
                 response = requests.post(
-                    BULK_API_URL, files=files, data=form_data, timeout=(30, 600)
+                    BULK_API_URL, files=files, data=form_data, headers=API_HEADERS, timeout=(30, 600)
                 )
                 response.raise_for_status()
                 payload = response.json()
@@ -148,6 +150,7 @@ if submitted:
                         status_response = requests.get(
                             BULK_STATUS_URL,
                             params={"job_ids": ",".join(pending_ids)},
+                            headers=API_HEADERS,
                             timeout=30,
                         )
                         status_response.raise_for_status()

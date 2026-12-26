@@ -40,7 +40,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.write("")
-left, right = st.columns(2, gap="large")
+left, middle, right = st.columns(3, gap="large")
 with left:
     st.markdown(
         """
@@ -53,7 +53,7 @@ with left:
         """,
         unsafe_allow_html=True,
     )
-with right:
+with middle:
     st.markdown(
         """
         <div class="feature">
@@ -61,6 +61,19 @@ with right:
           <div class="eyebrow">Knowledge retrieval</div>
           <h3>Enterprise Chat</h3>
           <p>Ask questions across departments, inspect retrieved chunks, and verify answers against source documents.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+with right:
+    st.markdown(
+        """
+        <div class="feature">
+          <div style="font-size:1.8rem">🗂️</div>
+          <div class="eyebrow">Indexed content</div>
+          <h3>Knowledge Base</h3>
+          <p>Browse active indexed documents by department, upload date, file size, and indexing status.</p>
         </div>
         """,
         unsafe_allow_html=True,

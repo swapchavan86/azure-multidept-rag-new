@@ -1,6 +1,7 @@
 import os
 import requests
 import streamlit as st
+from frontend.api_client import api_headers
 
 st.set_page_config(
     page_title="Enterprise Knowledge Assistant",
@@ -11,6 +12,7 @@ st.set_page_config(
 
 API_URL = os.getenv("RAG_API_URL", "http://127.0.0.1:8000").rstrip("/") + "/api/chat"
 DEPARTMENTS = ["All", "IT", "Health", "HR", "Finance"]
+API_HEADERS = api_headers()
 
 st.markdown(
     """
@@ -120,6 +122,7 @@ with chat_col:
                 response = requests.post(
                     API_URL,
                     json={"query": prompt, "department": dept_filter},
+                    headers=API_HEADERS,
                     timeout=(10, 120),
                 )
                 response.raise_for_status()

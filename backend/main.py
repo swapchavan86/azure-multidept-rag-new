@@ -20,6 +20,7 @@ from backend.identity import (
 )
 from backend.config import settings
 from backend.azure_search import create_or_update_index
+from backend.documents import list_indexed_documents
 from backend.rag_engine import classify_query_intent, execute_hybrid_search, generate_grounded_response
 from backend.ingestion.router import FallbackRouter
 from backend.ingestion.service import DocumentIngestionService
@@ -148,6 +149,36 @@ async def readiness():
     if not app.state.ready:
         return JSONResponse(status_code=503, content={"status": "not_ready"})
     return {"status": "ready"}
+
+
+
+@app.get("/api/documents")
+async def get_indexed_documents(
+    department: str = "All",
+    identity: IdentityContext = Depends(get_identity),
+):
+    try:
+        requested_department = normalize_department(department, allow_all=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if requested_department != "All":
+        try:
+            authorize_department_read(identity, requested_department)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    documents = await run_in_threadpool(
+        list_indexed_documents,
+        settings,
+        ingestion_service.blob_service,
+        requested_department,
+    )
+    if requested_department == "All" and not identity.is_admin:
+        documents = [
+            item for item in documents
+            if item["department"] in identity.departments
+        ]
+    return {"count": len(documents), "documents": documents}
 
 
 @app.post("/api/ingest")

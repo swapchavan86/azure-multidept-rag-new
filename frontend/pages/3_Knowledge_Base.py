@@ -2,15 +2,21 @@ import os
 import requests
 import streamlit as st
 from frontend.api_client import api_headers
+from frontend.auth import require_auth
 
-st.set_page_config(page_title="Knowledge Base", page_icon="🗂️", layout="wide")
+identity = require_auth()
+
 API_BASE = os.getenv("RAG_API_URL", "http://127.0.0.1:8000").rstrip("/")
 API_HEADERS = api_headers()
 DEPARTMENTS = ["All", "IT", "Health", "HR", "Finance"]
+if identity.get("is_employee"):
+    st.error("The document catalogue is available to administrators and department members only.")
+    st.stop()
 
 st.title("Knowledge Base")
 st.caption("Browse documents that are currently available in the active AI search index.")
-selected_department = st.selectbox("Department", DEPARTMENTS)
+department_options = DEPARTMENTS if identity.get("is_admin") else identity.get("departments", [])
+selected_department = st.selectbox("Department", department_options)
 if st.button("Refresh documents", type="primary"):
     st.session_state["kb_refresh"] = True
 

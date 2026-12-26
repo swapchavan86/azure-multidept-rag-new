@@ -51,6 +51,20 @@ _rate_limiter = InMemoryRateLimiter(
 )
 
 
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    request_id = getattr(request.state, "request_id", "unknown")
+    logger.exception(
+        "unhandled_api_exception",
+        extra={"request_id": request_id, "path": request.url.path},
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error", "request_id": request_id},
+        headers={"X-Request-ID": request_id},
+    )
+
+
 @app.middleware("http")
 async def api_security_middleware(request: Request, call_next):
     request_id = normalize_request_id(request.headers.get("X-Request-ID"))

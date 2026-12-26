@@ -70,3 +70,37 @@ def test_ingestion_requires_role_and_department_scope():
 def test_read_scope_rejects_cross_department_access():
     with pytest.raises(PermissionError):
         authorize_department_read(_identity(), "Finance")
+
+
+def test_entra_department_app_role_derives_upload_and_chat_scope():
+    identity = identity_from_claims({
+        "sub": "department-user",
+        "roles": ["Rag.Department.HR"],
+    })
+    assert identity.departments == frozenset({"HR"})
+    authorize_ingestion(identity, "HR")
+    assert authorize_chat_scope(identity, "All", ["HR", "Finance"]) == ["HR"]
+    with pytest.raises(PermissionError):
+        authorize_ingestion(identity, "Finance")
+
+
+def test_entra_employee_role_can_search_all_but_cannot_upload():
+    employee = identity_from_claims({
+        "sub": "employee-user",
+        "roles": ["Rag.Employee"],
+    })
+    assert employee.is_employee
+    assert employee.departments == frozenset()
+    assert authorize_chat_scope(employee, "All", ["IT", "Health", "HR", "Finance"]) == [
+        "IT", "Health", "HR", "Finance"
+    ]
+    authorize_department_read(employee, "Finance")
+    with pytest.raises(PermissionError):
+        authorize_ingestion(employee, "HR")
+
+
+def test_entra_admin_role_has_all_department_permissions():
+    admin = identity_from_claims({"sub": "admin-user", "roles": ["Rag.Admin"]})
+    assert admin.is_admin
+    authorize_ingestion(admin, "Finance")
+    assert authorize_chat_scope(admin, "All", ["IT", "HR"]) == ["IT", "HR"]

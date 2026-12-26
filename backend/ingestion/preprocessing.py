@@ -3,6 +3,7 @@ import io
 import mimetypes
 import os
 import zipfile
+from pathlib import PurePosixPath
 import fitz
 import docx
 import pypdf
@@ -23,7 +24,47 @@ MAX_DOCX_EMBEDDED_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_DOCX_EMBEDDED_IMAGE_PIXELS = 25_000_000
 
 
+def _validate_docx_package(file_bytes: bytes) -> None:
+    max_entries = 1000
+    max_uncompressed_bytes = 100 * 1024 * 1024
+    max_compression_ratio = 100
+    try:
+        with zipfile.ZipFile(io.BytesIO(file_bytes)) as archive:
+            entries = archive.infolist()
+            if len(entries) > max_entries:
+                raise ValueError("DOCX package contains too many entries.")
+            names = {entry.filename for entry in entries}
+            if "[Content_Types].xml" not in names or "word/document.xml" not in names:
+                raise ValueError("DOCX package is missing required document parts.")
+            total_size = 0
+            for entry in entries:
+                path = PurePosixPath(entry.filename.replace("\\\\", "/"))
+                if path.is_absolute() or ".." in path.parts:
+                    raise ValueError("DOCX package contains an unsafe path.")
+                if entry.file_size < 0 or entry.compress_size < 0:
+                    raise ValueError("DOCX package contains invalid ZIP metadata.")
+                total_size += entry.file_size
+                if total_size > max_uncompressed_bytes:
+                    raise ValueError("DOCX package exceeds the uncompressed size limit.")
+                if entry.file_size and (
+                    entry.compress_size == 0
+                    or entry.file_size / entry.compress_size > max_compression_ratio
+                ):
+                    raise ValueError("DOCX package compression ratio exceeds the safety limit.")
+                if entry.filename.lower().endswith("vbaproject.bin"):
+                    raise ValueError("Macro-enabled Office documents are not supported.")
+    except zipfile.BadZipFile as exc:
+        raise ValueError("DOCX package is invalid or corrupted.") from exc
+
+
 def validate_upload(file_bytes: bytes, filename: str) -> str:
+    if not isinstance(filename, str) or not filename.strip():
+        raise ValueError("A valid filename is required.")
+    if filename in {".", ".."} or "/" in filename or "\\\\" in filename:
+        raise ValueError("Filename must not contain path components.")
+    if any(ord(character) < 32 for character in filename):
+        raise ValueError("Filename contains invalid control characters.")
+
     ext = os.path.splitext(filename.lower())[1]
     if ext not in SUPPORTED_EXTENSIONS:
         raise ValueError(f"Unsupported file type: {ext or 'unknown'}")
@@ -31,6 +72,39 @@ def validate_upload(file_bytes: bytes, filename: str) -> str:
         raise ValueError("Uploaded file is empty.")
     if len(file_bytes) > MAX_FILE_BYTES:
         raise ValueError("File exceeds the 25 MB ingestion limit.")
+
+    signatures = {
+        ".pdf": file_bytes.startswith(b"%PDF-"),
+        ".png": file_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
+        ".jpg": file_bytes.startswith(b"\\xff\\xd8\\xff"),
+        ".jpeg": file_bytes.startswith(b"\\xff\\xd8\\xff"),
+        ".webp": (
+            len(file_bytes) >= 12
+            and file_bytes.startswith(b"RIFF")
+            and file_bytes[8:12] == b"WEBP"
+        ),
+    }
+    if ext == ".docx":
+        _validate_docx_package(file_bytes)
+    elif ext == ".txt":
+        if b"\\x00" in file_bytes:
+            raise ValueError("Text file contains binary data.")
+        try:
+            file_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise ValueError("Text file must be valid UTF-8.") from exc
+    elif not signatures.get(ext, False):
+        raise ValueError("File content does not match its extension.")
+
+    if ext in {".png", ".jpg", ".jpeg", ".webp"}:
+        from PIL import Image, UnidentifiedImageError
+        try:
+            with Image.open(io.BytesIO(file_bytes)) as image:
+                if image.width * image.height > MAX_DOCX_EMBEDDED_IMAGE_PIXELS:
+                    raise ValueError("Image dimensions exceed the supported pixel limit.")
+                image.verify()
+        except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+            raise ValueError("Image file is invalid or corrupted.") from exc
     return ext
 
 

@@ -4,7 +4,8 @@ import yaml
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
+from backend.departments import normalize_department
 from backend.config import settings
 from backend.azure_search import create_or_update_index
 from backend.rag_engine import classify_query_intent, execute_hybrid_search, generate_grounded_response
@@ -80,8 +81,21 @@ async def get_ingestion_status(job_id: str):
 
 
 class ChatRequest(BaseModel):
-    query: str
+    query: str = Field(min_length=1, max_length=4000)
     department: str = "All"
+
+    @field_validator("query")
+    @classmethod
+    def validate_query(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Query cannot be empty or whitespace.")
+        return normalized
+
+    @field_validator("department")
+    @classmethod
+    def validate_department(cls, value: str) -> str:
+        return normalize_department(value, allow_all=True)
 
 
 @app.post("/api/chat")

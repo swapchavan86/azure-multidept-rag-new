@@ -7,12 +7,18 @@ from google.genai import types
 import json
 
 from backend.config import settings
+from backend.departments import (
+    build_department_filter,
+    normalize_department,
+    validate_target_departments,
+)
 
 anthropic_client = Anthropic(api_key=settings.ANTHROPIC_API_KEY)
 gemini_client = genai.Client(api_key=settings.GEMINI_API_KEY)
 
 
 def classify_query_intent(query: str, current_filter: str) -> dict:
+    current_filter = normalize_department(current_filter, allow_all=True)
     if current_filter != "All":
         return {"target_departments": [current_filter], "is_ambiguous": False}
 
@@ -32,9 +38,19 @@ Respond ONLY with valid JSON in this exact structure:
     )
     raw_text = extract_claude_text(msg)
     try:
-        return json.loads(raw_text)
-    except Exception:
-        return {"target_departments": [], "is_ambiguous": True}
+        classification = json.loads(raw_text)
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise ValueError("Department classifier returned invalid JSON; retrieval was stopped.") from exc
+
+    if not isinstance(classification, dict):
+        raise ValueError("Department classifier returned an invalid response; retrieval was stopped.")
+    departments = validate_target_departments(classification.get("target_departments"))
+    ambiguous = classification.get("is_ambiguous")
+    if not isinstance(ambiguous, bool):
+        raise ValueError("Department classifier returned an invalid ambiguity flag.")
+    classification["target_departments"] = departments
+    classification["is_ambiguous"] = ambiguous
+    return classification
 
 
 def extract_claude_text(response) -> str:
@@ -63,18 +79,8 @@ def execute_hybrid_search(query: str, target_departments: list, top_k: int = 6):
         credential=AzureKeyCredential(settings.AZURE_SEARCH_ADMIN_KEY)
     )
 
-    # Null is included for documents indexed before the active-version field was introduced.
-    active_filter = "(is_active eq true or is_active eq null)"
-    if target_departments and len(target_departments) == 1:
-        department_filter = f"department eq '{target_departments[0].replace(chr(39), chr(39)*2)}'"
-        filter_expr = f"{active_filter} and {department_filter}"
-    elif target_departments and len(target_departments) > 1:
-        department_filters = " or ".join(
-            [f"department eq '{d.replace(chr(39), chr(39)*2)}'" for d in target_departments]
-        )
-        filter_expr = f"{active_filter} and ({department_filters})"
-    else:
-        filter_expr = active_filter
+    # Empty or unknown scopes are rejected; they must never become an unfiltered search.
+    filter_expr = build_department_filter(target_departments)
 
     results = search_client.search(
         search_text=query,

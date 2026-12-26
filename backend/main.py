@@ -191,7 +191,7 @@ async def ingest_document(
     try:
         content = await file.read(MAX_FILE_BYTES + 1)
         if len(content) > MAX_FILE_BYTES:
-            raise HTTPException(status_code=413, detail="File exceeds the 25 MB ingestion limit.")
+            raise HTTPException(status_code=413, detail=f"File exceeds the {MAX_FILE_BYTES // (1024 * 1024)} MB ingestion limit.")
         filename = os.path.basename(file.filename or "upload")
         validate_upload(content, filename)
         if queue_service:

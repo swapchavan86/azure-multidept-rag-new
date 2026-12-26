@@ -4,7 +4,8 @@ param(
     [ValidatePattern('^rg-rag-e2e-[a-z0-9-]+$')]
     [string]$ResourceGroupName,
 
-    [scriptblock]$TestCommand = { python -m pytest -m azure_e2e -q },
+    [Parameter(Mandatory = $true)]
+    [scriptblock]$TestCommand,
 
     [switch]$DeleteResourceGroup,
 
@@ -48,6 +49,7 @@ if ($DryRun) {
 }
 
 $testExitCode = 0
+$LASTEXITCODE = 0
 try {
     Write-Host "Running portfolio E2E checks against resource group '$ResourceGroupName'."
     & $TestCommand

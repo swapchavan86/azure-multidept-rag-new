@@ -42,7 +42,7 @@
     },
     "entraRedirectUri": {
       "type": "string",
-      "defaultValue": "http://localhost:8501/oauth2callback"
+      "defaultValue": "http://localhost:8501"
     },
     "entraRoleAssignments": {
       "type": "array",

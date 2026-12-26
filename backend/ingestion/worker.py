@@ -62,7 +62,7 @@ def parse_message_content(content: str) -> dict:
         department = normalize_department(department)
     except ValueError as exc:
         raise ValueError("Queue message contains an unknown department.") from exc
-    if strategy not in _ALLOWED_CHUNK_STRATEGIES:
+    if not isinstance(strategy, str) or strategy not in _ALLOWED_CHUNK_STRATEGIES:
         raise ValueError("Queue message contains an unsupported chunk strategy.")
 
     expected_blob_name = f"ingestion-pending/{canonical_job_id}/{filename}"

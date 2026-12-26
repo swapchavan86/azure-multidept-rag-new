@@ -7,6 +7,14 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      AZURE_STORAGE_CONNECTION_STRING: "UseDevelopmentStorage=true"
+      AZURE_SEARCH_ENDPOINT: "https://example.search.windows.net"
+      AZURE_SEARCH_ADMIN_KEY: "ci-placeholder-key"
+      GEMINI_API_KEY: "ci-placeholder-key"
+      ANTHROPIC_API_KEY: "ci-placeholder-key"
+      AUTH_MODE: "local"
+      LOCAL_DEMO_TOKEN: "ci-only-local-demo-token-32-characters-min"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

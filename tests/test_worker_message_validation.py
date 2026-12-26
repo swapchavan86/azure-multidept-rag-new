@@ -36,6 +36,8 @@ def test_queue_message_payload_is_validated_and_normalized():
         json.dumps(_payload(filename="../policy.pdf")),
         json.dumps(_payload(department="Sales")),
         json.dumps(_payload(chunk_strategy="unknown")),
+        json.dumps(_payload(chunk_strategy=[])),
+        json.dumps(_payload(chunk_strategy={"unexpected": "object"})),
         json.dumps(_payload(blob_name="documents/other.pdf")),
     ],
 )

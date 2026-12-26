@@ -2,13 +2,10 @@ import os
 import requests
 import streamlit as st
 from frontend.api_client import api_headers
+from frontend.auth import require_auth
 
-st.set_page_config(
-    page_title="Enterprise Knowledge Assistant",
-    page_icon="💬",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
+identity = require_auth()
+
 
 API_URL = os.getenv("RAG_API_URL", "http://127.0.0.1:8000").rstrip("/") + "/api/chat"
 DEPARTMENTS = ["All", "IT", "Health", "HR", "Finance"]
@@ -92,12 +89,21 @@ chat_col, source_col = st.columns([1.85, 1], gap="large")
 
 with chat_col:
     st.markdown('<div class="section-card">', unsafe_allow_html=True)
-    dept_filter = st.selectbox(
-        "Department scope",
-        DEPARTMENTS,
-        key="chat_department",
-        help="Choose All to let the query classifier identify the relevant departments.",
-    )
+    if identity.get("is_admin"):
+        dept_filter = st.selectbox(
+            "Department scope", DEPARTMENTS, key="chat_department",
+            help="Administrators can search any department.",
+        )
+    elif identity.get("is_employee"):
+        dept_filter = "All"
+        st.caption("Employee access: search across all configured departments.")
+    else:
+        allowed_departments = identity.get("departments", [])
+        dept_filter = (
+            allowed_departments[0] if len(allowed_departments) == 1
+            else st.selectbox("Department scope", allowed_departments, key="chat_department")
+        )
+        st.caption(f"Search scope is restricted by your Entra role: {dept_filter}.")
     st.markdown(
         '<div class="small-muted">Examples: remote work policy · virus response procedure · employee availability</div>',
         unsafe_allow_html=True,

@@ -16,7 +16,7 @@ from backend.ingestion.lease import QueueMessageLease
 from backend.ingestion.queueing import IngestionQueue
 from backend.ingestion.preprocessing import DocumentValidationError
 from backend.ingestion.malware import MalwareDetected
-from backend.ingestion.document_lock import DocumentBlobLease
+from backend.ingestion.document_lock import DocumentBlobLease, DocumentLockBusy
 from backend.ingestion.router import FallbackRouter
 from backend.ingestion.service import DocumentIngestionService
 
@@ -194,6 +194,17 @@ def process_message(dispatcher, service, message) -> None:
             _cleanup_pending_blob(pending_blob, job_id)
             logger.info("ingestion_job_completed", extra={"job_id": job_id})
 
+    except DocumentLockBusy:
+        try:
+            dispatcher.queue.update_message(
+                message.id,
+                pop_receipt=message.pop_receipt,
+                visibility_timeout=settings.INGESTION_QUEUE_CONTENTION_VISIBILITY_SECONDS,
+            )
+        except Exception:
+            logger.exception("ingestion_lock_contention_visibility_update_failed",
+                             extra={"job_id": job_id})
+        logger.info("ingestion_job_deferred_due_to_lock", extra={"job_id": job_id})
     except (DocumentValidationError, MalwareDetected) as exc:
         state = "rejected" if isinstance(exc, MalwareDetected) else "skipped"
         dispatcher.update_status(job_id, {

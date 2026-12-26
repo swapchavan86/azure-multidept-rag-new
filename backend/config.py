@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     MAX_BULK_UPLOAD_BYTES: int = Field(default=500 * 1024 * 1024, ge=1 * 1024 * 1024, le=2 * 1024 * 1024 * 1024)
     AZURE_INGESTION_DEADLETTER_QUEUE_NAME: str = "document-ingestion-deadletter"
     INGESTION_QUEUE_SEND_RETRIES: int = Field(default=3, ge=1, le=10)
+    INGESTION_QUEUE_CONTENTION_VISIBILITY_SECONDS: int = Field(default=30, ge=1, le=300)
     INGESTION_EMBEDDING_BATCH_SIZE: int = Field(default=64, ge=1, le=256)
     INGESTION_SEARCH_BATCH_SIZE: int = Field(default=100, ge=1, le=500)
     MALWARE_SCAN_ENABLED: bool = True

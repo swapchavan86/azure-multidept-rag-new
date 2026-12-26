@@ -3,7 +3,11 @@
 import logging
 import threading
 
-from azure.core.exceptions import ResourceExistsError
+from azure.core.exceptions import HttpResponseError, ResourceExistsError
+
+
+class DocumentLockBusy(RuntimeError):
+    """Another worker currently owns the document/job lease."""
 
 
 class DocumentBlobLease:
@@ -26,7 +30,13 @@ class DocumentBlobLease:
             self.blob.upload_blob(b"", overwrite=False)
         except ResourceExistsError:
             pass
-        self.lease = self.blob.acquire_lease(lease_duration=60)
+        try:
+            self.lease = self.blob.acquire_lease(lease_duration=60)
+        except HttpResponseError as exc:
+            error_code = getattr(exc, "error_code", None)
+            if exc.status_code == 409 or error_code == "LeaseAlreadyPresent":
+                raise DocumentLockBusy("Document is already being processed.") from exc
+            raise
         self._thread = threading.Thread(
             target=self._renew_loop, name="document-blob-lease", daemon=True
         )

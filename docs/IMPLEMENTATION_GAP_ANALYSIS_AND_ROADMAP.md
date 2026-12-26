@@ -7,7 +7,7 @@
 
 ## 1. Mission
 
-**Portfolio cost constraint (updated 2026-12-26):** Keep recurring Azure costs minimal. Prefer Service Bus Basic when the broker migration is implemented, reuse existing Storage and AI Search resources, keep optional email off by default, and delete the dedicated test resource group after each explicitly run live E2E cycle. No production deployment or automatic paid-resource provisioning.
+**Portfolio cost constraint (updated 2026-12-26):** Keep recurring Azure costs minimal. retain Azure Queue Storage to avoid an additional broker namespace charge, reuse existing Storage and AI Search resources, keep optional email off by default, and delete the dedicated test resource group after each explicitly run live E2E cycle. No production deployment or automatic paid-resource provisioning.
 
 Upgrade the current multi-department RAG application into a reliability-focused enterprise AI reference implementation. Preserve existing working capabilities while improving security, correctness, resilience, measurable retrieval quality, operational visibility, reproducibility, and documentation.
 
@@ -369,7 +369,7 @@ A phase can be marked complete only when applicable items below are satisfied:
 This is a portfolio project, not a production deployment. All implementation and validation must minimize recurring Azure spend.
 
 ### Cost and lifecycle decisions
-- Use Azure Service Bus **Basic** queue tier as the default low-cost broker target. Do not provision Premium. Basic does not provide broker-side duplicate detection, sessions, or transactions; retain deterministic job IDs, Blob-backed outbox/recovery, and idempotent worker processing in the application. If broker-side duplicate detection becomes a requirement later, Standard is an explicit opt-in cost decision, not the default.
+- Retain Azure Queue Storage as the default broker for this portfolio. Its current Blob-backed outbox/recovery, deterministic job IDs, bounded retries, dead-letter handling, and idempotent worker processing meet the current workload without adding a separate Service Bus namespace. Service Bus Basic lacks broker-side duplicate detection; Standard adds a recurring base charge. Revisit Service Bus Standard only if topics, sessions, transactions, or broker-side duplicate detection become necessary.
 - Keep source documents and job payloads in Blob Storage; messages contain metadata and a Blob reference only.
 - Reuse the existing Azure Storage account and Azure AI Search resource. Do not add Redis, Cosmos DB, SignalR, Application Insights workspace, or other always-on paid resources solely for this portfolio feature.
 - Use the existing status API with bounded polling for the UI. Do not add SignalR or a new database for status tracking.
@@ -379,17 +379,19 @@ This is a portfolio project, not a production deployment. All implementation and
 
 ### New approved workstreams
 
-#### Phase 7 — Low-cost durable messaging
-- [ ] 7.1 Add a broker abstraction so the API and worker do not depend directly on Azure Queue Storage.
-- [ ] 7.2 Implement Azure Service Bus Basic queue adapter using Peek-Lock, explicit Complete/Abandon/DeadLetter, bounded retries, and lock renewal.
-- [ ] 7.3 Preserve Blob-backed outbox state and pending-upload blobs; never put document bytes in broker messages.
-- [ ] 7.4 Preserve deterministic job IDs and idempotent processing because Basic tier has no broker-side duplicate detection.
-- [ ] 7.5 Add a configuration switch for the broker; retain Azure Queue Storage as a local/test fallback during migration.
-- [ ] 7.6 Add mocked tests for redelivery, lock loss, poison messages, dead-lettering, transient send failure, and duplicate job delivery.
-- [ ] 7.7 Update ARM/Terraform and .env.example for the selected Basic queue only; do not create Premium resources.
-- [x] 7.8 Add a PowerShell E2E runner that executes the user-selected live tests and deletes only the explicitly named, correctly tagged portfolio test resource group in its finally block. Include a separate dry-run/confirmation mode and document that deletion is irreversible.
+#### Phase 7 — Cost-conscious queue reliability
+**Status:** [x] Existing Azure Queue Storage retained as the portfolio default; Service Bus migration deferred to avoid unnecessary recurring cost.
 
-**Acceptance:** Offline CI uses fakes and provisions nothing; broker adapter contract tests pass; E2E cleanup is guarded and cannot target an unmarked resource group.
+- [x] 7.1 Keep Azure Queue Storage as the default broker. Existing Blob-backed outbox/recovery, deterministic job IDs, bounded retries, DLQ, lease renewal, and idempotent processing already cover the portfolio workload.
+- [x] 7.2 Record the Service Bus trade-off: Basic lacks broker-side duplicate detection; Standard adds a recurring namespace base charge. Neither is required for the current portfolio use case.
+- [ ] 7.3 Introduce a broker abstraction only if a second broker is genuinely needed; do not add abstraction/framework complexity speculatively.
+- [ ] 7.4 Add further failure-injection tests for send acknowledgement ambiguity, worker crash between indexing and message settlement, and DLQ recovery.
+- [ ] 7.5 Keep queue payloads metadata-only and store source bytes in Blob Storage.
+- [x] 7.6 Keep normal CI fully mocked and resource-free.
+- [ ] 7.7 Add a Service Bus Standard adapter only as an explicit future upgrade if sessions, topics, transactions, or broker-side duplicate detection become required.
+- [x] 7.8 Add a PowerShell E2E runner that executes an explicit user-supplied test command and deletes only the explicitly named, correctly tagged portfolio test resource group in a finally block. It is opt-in and does not provision resources.
+
+**Acceptance:** Offline CI provisions nothing; queue idempotency/recovery tests pass; E2E cleanup is guarded and cannot target an unmarked resource group.
 
 #### Phase 8 — Environment-driven model configuration
 **Status:** [x] Verified complete (CI green; live provider credentials/model availability remain user-validated)

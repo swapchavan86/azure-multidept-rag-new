@@ -397,12 +397,20 @@ The API creates the queue when queue mode is enabled. The worker renews message 
 
 ## Extraction provider configuration
 
-Provider settings and model names are maintained in `config.yaml`. The extraction pipeline attempts native parsing first and invokes configured OCR or vision providers when required. Optional provider credentials are configured through environment variables:
+Provider enablement remains in `config.yaml`; all vision model IDs and chat model selection are environment-driven. The extraction pipeline attempts native parsing first and invokes configured OCR or vision providers when required. Provider credentials are configured through environment variables:
 
 ```env
 AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://<resource-name>.cognitiveservices.azure.com/
 AZURE_DOCUMENT_INTELLIGENCE_KEY=<document-intelligence-key>
 OPENAI_API_KEY=<openai-api-key>
+LLM_PROVIDER=anthropic
+LLM_MODEL=claude-haiku-5-5
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+GEMINI_EMBEDDING_DIMENSIONS=768
+GEMINI_VISION_MODEL=gemini-3.1-flash-lite
+ANTHROPIC_VISION_MODEL=claude-haiku-5-5
+OPENAI_VISION_MODEL=gpt-6.1-terra
+AZURE_DOCUMENT_INTELLIGENCE_MODEL=prebuilt-layout
 ```
 
 The extraction adapter preserves the existing chunking and indexing contract. DOCX is represented as one logical page because physical page boundaries are not stable in the parser. Embedded raster images are extracted and sent through the configured vision fallback; unsupported SVG and malformed media are skipped.
@@ -424,6 +432,35 @@ The default per-file limit is 100 MB. Bulk ingestion accepts up to 20 files and 
 Queue dispatch uses a Blob-backed pending outbox, bounded send retries, periodic recovery, a dead-letter queue, and per-job/per-document Blob leases. Embeddings and Search indexing are sent in bounded batches. Azure Queue remains at-least-once; this design does not claim transport-level exactly-once delivery.
 
 The API rate limiter applies separate per-client limits to ingestion and chat. It is process-local; deployments with multiple API replicas should enforce shared rate limiting at an API gateway or with a shared Redis-backed limiter.
+
+## Chat and embedding model selection
+
+Chat model selection is controlled by environment variables; changing providers or model IDs does not require source-code changes:
+
+```env
+LLM_PROVIDER=anthropic
+LLM_MODEL=claude-haiku-5-5
+```
+
+For Claude, keep `LLM_PROVIDER=anthropic` and set `LLM_MODEL` to the Haiku, Sonnet, or Opus model ID enabled for the Anthropic account. For Gemini or OpenAI chat, set `LLM_PROVIDER=gemini` or `openai`, set `LLM_MODEL`, and configure the matching API key. Restart the API process after changing settings.
+
+The embedding model is currently Gemini and is configurable independently:
+
+```env
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+GEMINI_EMBEDDING_DIMENSIONS=768
+```
+
+Ingestion and query-time embeddings use the same settings. Changing the embedding model or vector dimensions requires recreating/updating the Search vector field and re-indexing all documents; do not mix vectors from different embedding spaces.
+
+## Knowledge Base catalogue
+
+The Streamlit navigation includes a separate **Knowledge Base** page. It lists distinct active indexed documents with filename, department, Blob last-modified/upload timestamp, file size, chunk count, version, and status. The authenticated `GET /api/documents` endpoint enforces department-level read access. The frontend uses `RAG_API_TOKEN`, which must match the backend's `LOCAL_DEMO_TOKEN` when local demo authentication is enabled.
+
+## Portfolio E2E resource cleanup
+
+Use `infra/scripts/run-e2e-and-cleanup.ps1` only with a dedicated test resource group named `rg-rag-e2e-<suffix>` and tagged `portfolio-project=azure-multidept-rag` and `portfolio-test=true`. The script requires an explicit test command. Add `-DeleteResourceGroup` to delete the verified group in a `finally` block even when the test command fails. Use `-DryRun` first. Deletion is irreversible; never apply the marker tags to a shared resource group. See `docs/E2E_RESOURCE_LIFECYCLE.md`.
+
 ## Azure infrastructure exports
 
 The `infra/arm/template.json` file contains the exported ARM template. The `infra/terraform/` directory contains the exported Terraform provider and resource configuration, lock file, resource mapping, and skipped-resource report.
@@ -446,6 +483,7 @@ GitHub Actions runs dependency installation, Python compilation, Ruff checks for
 - Extraction confidence values are deterministic heuristics, not calibrated probabilities.
 - DOCX page numbering is represented as one logical page.
 - SVG and malformed or unsupported embedded media are skipped.
-- Queue delivery is at-least-once rather than exactly-once. Deterministic enqueue idempotency and per-document Blob leases reduce duplicate dispatch and concurrent processing, but do not turn Azure Queue Storage into an exactly-once transport.
+- Queue delivery is at-least-once rather than exactly-once. Deterministic enqueue idempotency, the Blob-backed outbox, bounded retries, dead-letter handling, and per-document Blob leases reduce duplicate dispatch and concurrent processing, but do not turn Azure Queue Storage into an exactly-once transport.
+- The embedding provider is currently Gemini; the embedding model ID and vector dimensions are configurable, but switching embedding provider is not implemented. Any embedding model/dimension change requires a full knowledge-base re-index.
 - The exported Azure templates omit the Storage child resources listed in `infra/terraform/aztfexportSkippedResources.txt`.
 - Re-ingestion replacement is keyed by department and filename; identical content uploaded under different filenames remains a separate document.

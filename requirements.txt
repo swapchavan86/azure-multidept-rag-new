@@ -1,6 +1,6 @@
 fastapi>=0.110.0
 uvicorn[standard]>=0.28.0
-streamlit>=1.32.0
+streamlit>=1.36.0
 azure-storage-blob>=12.19.1
 azure-storage-queue>=12.9.0
 azure-search-documents>=11.6.0b1

@@ -13,6 +13,7 @@ from google.genai import types
 from backend.chunking import process_document_chunks
 from backend.config import settings
 from backend.ingestion.adapter import to_legacy_pages
+from backend.ingestion.document_lock import DocumentBlobLease
 from backend.ingestion.preprocessing import validate_upload
 
 logger = logging.getLogger("api.ingestion")
@@ -68,7 +69,22 @@ class DocumentIngestionService:
 
     def ingest(self, content: bytes, filename: str, department: str,
                chunk_strategy: str = "recursive") -> dict:
-        filename = filename.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+        safe_filename = filename.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+        identity = hashlib.sha256(
+            f"{department}\0{safe_filename}".encode("utf-8")
+        ).hexdigest()
+        lock = DocumentBlobLease(
+            self.blob_service,
+            self.settings.AZURE_BLOB_CONTAINER_NAME,
+            f"ingestion-locks/{identity}.lock",
+        )
+        with lock:
+            return self._ingest_under_lock(
+                content, safe_filename, department, chunk_strategy, lock
+            )
+
+    def _ingest_under_lock(self, content: bytes, filename: str, department: str,
+                           chunk_strategy: str, document_lock: DocumentBlobLease) -> dict:
         validate_upload(content, filename)
         if not department.strip():
             raise ValueError("Department is required.")
@@ -78,23 +94,18 @@ class DocumentIngestionService:
         content_hash = hashlib.sha256(content).hexdigest()
         active_blob = self._active_blob(department, filename)
         previous_hash = None
+        content_unchanged = False
         try:
             properties = active_blob.get_blob_properties()
             previous_hash = (properties.metadata or {}).get("content_sha256")
             if previous_hash is None:
                 previous_hash = hashlib.sha256(active_blob.download_blob().readall()).hexdigest()
-            if previous_hash == content_hash:
-                return {
-                    "status": "unchanged",
-                    "filename": filename,
-                    "department": department,
-                    "content_hash": content_hash,
-                    "chunks_indexed": 0,
-                    "message": "The uploaded content matches the active document. Re-indexing was skipped.",
-                }
+            content_unchanged = previous_hash == content_hash
         except ResourceNotFoundError:
             previous_hash = None
 
+        # Re-index identical source bytes as well. This repairs partial Search
+        # promotion failures without creating another archive version.
         extracted_document = self.parser.parse(content, filename)
         extracted_pages = to_legacy_pages(extracted_document)
         if not extracted_pages:
@@ -130,8 +141,6 @@ class DocumentIngestionService:
         ))
         existing_ids = {item["id"] for item in existing}
 
-        # Stage the new version as inactive. It is not visible to RAG until the source
-        # file has been archived (if needed) and the active Blob has been replaced.
         results = search_client.upload_documents(documents=chunks)
         failed = [item for item in results if not item.succeeded]
         if failed:
@@ -139,30 +148,29 @@ class DocumentIngestionService:
 
         archive_path = None
         try:
-            if previous_hash:
+            document_lock.ensure_owned()
+            if previous_hash and not content_unchanged:
                 archive_path = self._archive_previous_blob(
                     active_blob, department, filename, previous_hash
                 )
-            active_blob.upload_blob(
-                content,
-                overwrite=True,
-                metadata={
-                    "content_sha256": content_hash,
-                    "document_version": content_hash[:16],
-                    "department": department,
-                    "original_filename": filename,
-                },
-            )
+            if not content_unchanged:
+                active_blob.upload_blob(
+                    content,
+                    overwrite=True,
+                    metadata={
+                        "content_sha256": content_hash,
+                        "document_version": content_hash[:16],
+                        "department": department,
+                        "original_filename": filename,
+                    },
+                )
         except Exception:
-            # The previous active Blob remains untouched if archive creation fails.
-            # Staged chunks remain inactive and therefore cannot enter RAG responses.
             logger.exception("document_version_promotion_failed",
                              extra={"filename": filename, "department": department})
             raise
 
-        # Deactivate previous chunks before activating the new version. Search indexing
-        # is not transactional; this ordering avoids mixing old and new policy chunks.
         old_ids = existing_ids - {chunk["id"] for chunk in chunks}
+        document_lock.ensure_owned()
         if old_ids:
             deactivation = search_client.merge_documents(
                 documents=[{"id": item_id, "is_active": False} for item_id in old_ids]
@@ -170,21 +178,21 @@ class DocumentIngestionService:
             failures = [item for item in deactivation if not item.succeeded]
             if failures:
                 raise RuntimeError(
-                    f"New Blob version is stored, but {len(failures)} old Search chunks "
-                    "could not be deactivated. Re-run ingestion to reconcile versions."
+                    f"{len(failures)} old Search chunks could not be deactivated. "
+                    "Re-run ingestion to reconcile versions."
                 )
 
+        document_lock.ensure_owned()
         activation = search_client.merge_documents(
             documents=[{"id": chunk["id"], "is_active": True} for chunk in chunks]
         )
         activation_failures = [item for item in activation if not item.succeeded]
         if activation_failures:
             raise RuntimeError(
-                f"New Blob version is stored, but {len(activation_failures)} new Search "
-                "chunks could not be activated. Re-run ingestion to reconcile versions."
+                f"{len(activation_failures)} new Search chunks could not be activated. "
+                "Re-run ingestion to reconcile versions."
             )
 
-        # Remove obsolete chunks only after the new version is active.
         if old_ids:
             delete_results = search_client.delete_documents(
                 documents=[{"id": item_id} for item_id in old_ids]
@@ -198,7 +206,8 @@ class DocumentIngestionService:
                 )
 
         return {
-            "status": "success",
+            "status": "unchanged" if content_unchanged else "success",
+            "reconciled": True,
             "filename": filename,
             "department": department,
             "content_hash": content_hash,

@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     LOCAL_DEMO_SUBJECT: str = "local-demo-user"
     LOCAL_DEMO_ROLES: str = "rag.admin"
     LOCAL_DEMO_DEPARTMENTS: str = "IT,Health,HR,Finance"
+    CORS_ALLOWED_ORIGINS: str = ""
+    RATE_LIMIT_REQUESTS: int = Field(default=120, ge=1, le=10000)
+    RATE_LIMIT_WINDOW_SECONDS: int = Field(default=60, ge=1, le=3600)
 
     @model_validator(mode="after")
     def validate_queue_timing(self):
@@ -41,9 +44,16 @@ class Settings(BaseSettings):
         )):
             raise ValueError("JWT authentication requires AUTH_JWKS_URL, AUTH_ISSUER, and AUTH_AUDIENCE.")
         if self.AUTH_MODE == "local" and (
-            not self.LOCAL_DEMO_TOKEN or len(self.LOCAL_DEMO_TOKEN) < 32
+            not self.LOCAL_DEMO_TOKEN
+            or len(self.LOCAL_DEMO_TOKEN) < 32
+            or self.LOCAL_DEMO_TOKEN.startswith("REPLACE_WITH_")
         ):
-            raise ValueError("Local authentication requires a LOCAL_DEMO_TOKEN of at least 32 characters.")
+            raise ValueError("Local authentication requires a unique LOCAL_DEMO_TOKEN of at least 32 characters.")
+        if self.AUTH_MODE == "local" and (
+            not self.LOCAL_DEMO_SUBJECT.strip() or not self.LOCAL_DEMO_ROLES.strip()
+            or not self.LOCAL_DEMO_DEPARTMENTS.strip()
+        ):
+            raise ValueError("Local demo subject, roles, and departments must be configured.")
         if self.ARCHIVED_BLOB_ACCESS_TIER not in {"Hot", "Cool", "Cold", "Archive"}:
             raise ValueError("ARCHIVED_BLOB_ACCESS_TIER must be Hot, Cool, Cold, or Archive.")
         if not self.DOCUMENT_ARCHIVE_PREFIX.strip("/"):

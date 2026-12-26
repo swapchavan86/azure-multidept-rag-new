@@ -5,7 +5,7 @@ import secrets
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from backend.departments import DEPARTMENTS, normalize_department, validate_target_departments
+from backend.departments import normalize_department, validate_target_departments
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -106,7 +106,7 @@ async def get_identity(
 
     try:
         import jwt
-        from jwt import PyJWKClient
+        from jwt import PyJWKClient, PyJWKClientConnectionError, PyJWKClientError
         jwks = PyJWKClient(settings.AUTH_JWKS_URL)
         signing_key = jwks.get_signing_key_from_jwt(token).key
         claims = jwt.decode(
@@ -120,5 +120,9 @@ async def get_identity(
         return identity_from_claims(claims)
     except HTTPException:
         raise
-    except Exception as exc:
+    except PyJWKClientConnectionError as exc:
+        raise HTTPException(status_code=503, detail="Identity provider is temporarily unavailable.") from exc
+    except (jwt.PyJWTError, PyJWKClientError, ValueError) as exc:
         raise HTTPException(status_code=401, detail="Bearer token is invalid or expired.") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Identity validation is temporarily unavailable.") from exc

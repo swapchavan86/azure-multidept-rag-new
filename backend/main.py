@@ -3,6 +3,9 @@ import os
 import yaml
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends
 from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.requests import Request
+from backend.rate_limit import InMemoryRateLimiter
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 from backend.departments import normalize_department
@@ -18,13 +21,47 @@ from backend.azure_search import create_or_update_index
 from backend.rag_engine import classify_query_intent, execute_hybrid_search, generate_grounded_response
 from backend.ingestion.router import FallbackRouter
 from backend.ingestion.service import DocumentIngestionService
-from backend.ingestion.preprocessing import validate_upload
+from backend.ingestion.preprocessing import validate_upload, MAX_FILE_BYTES
 from backend.ingestion.queueing import IngestionQueue
 from backend.ingestion.logging_config import configure_ingestion_logging
 
 configure_ingestion_logging()
 logger = logging.getLogger("api.ingestion")
 app = FastAPI(title="Enterprise Multi-Department RAG Backend")
+allowed_origins = [
+    origin.strip() for origin in settings.CORS_ALLOWED_ORIGINS.split(",")
+    if origin.strip()
+]
+if allowed_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+_rate_limiter = InMemoryRateLimiter(
+    max_requests=settings.RATE_LIMIT_REQUESTS,
+    window_seconds=settings.RATE_LIMIT_WINDOW_SECONDS,
+)
+
+
+@app.middleware("http")
+async def api_security_middleware(request: Request, call_next):
+    if request.url.path.startswith("/api/"):
+        client_ip = request.client.host if request.client else "unknown"
+        allowed, retry_after = _rate_limiter.allow(client_ip)
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Rate limit exceeded. Retry later."},
+                headers={"Retry-After": str(max(1, int(retry_after + 0.999)))},
+            )
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 
 def load_ingestion_config():
@@ -56,9 +93,13 @@ async def ingest_document(
     identity: IdentityContext = Depends(get_identity),
 ):
     try:
-        content = await file.read()
+        content = await file.read(MAX_FILE_BYTES + 1)
+        if len(content) > MAX_FILE_BYTES:
+            raise HTTPException(status_code=413, detail="File exceeds the 25 MB ingestion limit.")
         filename = os.path.basename(file.filename or "upload")
         validate_upload(content, filename)
+        if chunk_strategy not in {"recursive", "fixed", "heading"}:
+            raise HTTPException(status_code=400, detail="Unsupported chunk strategy.")
         department = normalize_department(department)
         try:
             authorize_ingestion(identity, department)
@@ -95,7 +136,7 @@ async def get_ingestion_status(
         raise HTTPException(status_code=404, detail="Ingestion job was not found.")
     try:
         authorize_department_read(identity, status.get("department", ""))
-    except PermissionError as exc:
+    except (PermissionError, ValueError) as exc:
         raise HTTPException(status_code=403, detail="Not authorized to view this ingestion job.") from exc
     return status
 

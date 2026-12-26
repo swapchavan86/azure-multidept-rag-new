@@ -38,7 +38,7 @@ def _validate_docx_package(file_bytes: bytes) -> None:
                 raise ValueError("DOCX package is missing required document parts.")
             total_size = 0
             for entry in entries:
-                path = PurePosixPath(entry.filename.replace("\\\\", "/"))
+                path = PurePosixPath(entry.filename.replace("\\", "/"))
                 if path.is_absolute() or ".." in path.parts:
                     raise ValueError("DOCX package contains an unsafe path.")
                 if entry.file_size < 0 or entry.compress_size < 0:
@@ -60,7 +60,7 @@ def _validate_docx_package(file_bytes: bytes) -> None:
 def validate_upload(file_bytes: bytes, filename: str) -> str:
     if not isinstance(filename, str) or not filename.strip():
         raise ValueError("A valid filename is required.")
-    if filename in {".", ".."} or "/" in filename or "\\\\" in filename:
+    if filename in {".", ".."} or "/" in filename or "\\" in filename:
         raise ValueError("Filename must not contain path components.")
     if any(ord(character) < 32 for character in filename):
         raise ValueError("Filename contains invalid control characters.")

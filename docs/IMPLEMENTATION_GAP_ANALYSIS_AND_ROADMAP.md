@@ -7,6 +7,8 @@
 
 ## 1. Mission
 
+**Portfolio cost constraint (updated 2026-12-26):** Keep recurring Azure costs minimal. Prefer Service Bus Basic when the broker migration is implemented, reuse existing Storage and AI Search resources, keep optional email off by default, and delete the dedicated test resource group after each explicitly run live E2E cycle. No production deployment or automatic paid-resource provisioning.
+
 Upgrade the current multi-department RAG application into a reliability-focused enterprise AI reference implementation. Preserve existing working capabilities while improving security, correctness, resilience, measurable retrieval quality, operational visibility, reproducibility, and documentation.
 
 This is a portfolio/reference project. Do not deploy to production, provision paid Azure resources, or run destructive cloud operations. Cloud integration tests must be opt-in and mocked by default.
@@ -78,7 +80,7 @@ flowchart TB
   AUTH --> ING[Ingestion orchestration]
   AUTH --> CHAT[Chat orchestration]
   ING --> VAL[File signature and safety validation]
-  VAL --> Q[Azure Queue adapter]
+  VAL --> Q[Broker abstraction: Service Bus Basic / Storage Queue fallback]
   Q --> W[Worker with retry and poison-message handling]
   W --> EXT[Extraction provider router]
   EXT --> CH[Structure-aware chunking]
@@ -360,3 +362,74 @@ A phase can be marked complete only when applicable items below are satisfied:
 | 2026-12-26 | Baseline | Added source-review findings and phased execution plan | GitHub source inspection; runtime tests not executed in this review | [x] |
 
 **Baseline limitation:** The repository was inspected through GitHub source files. Runtime tests, live Azure behavior, and provider model availability were not independently executed. The coding agent must validate locally and revise findings where implementation evidence differs.
+
+
+## 9. Portfolio Cost Guardrails and Next Workstream (2026-12-26)
+
+This is a portfolio project, not a production deployment. All implementation and validation must minimize recurring Azure spend.
+
+### Cost and lifecycle decisions
+- Use Azure Service Bus **Basic** queue tier as the default low-cost broker target. Do not provision Premium. Basic does not provide broker-side duplicate detection, sessions, or transactions; retain deterministic job IDs, Blob-backed outbox/recovery, and idempotent worker processing in the application. If broker-side duplicate detection becomes a requirement later, Standard is an explicit opt-in cost decision, not the default.
+- Keep source documents and job payloads in Blob Storage; messages contain metadata and a Blob reference only.
+- Reuse the existing Azure Storage account and Azure AI Search resource. Do not add Redis, Cosmos DB, SignalR, Application Insights workspace, or other always-on paid resources solely for this portfolio feature.
+- Use the existing status API with bounded polling for the UI. Do not add SignalR or a new database for status tracking.
+- Email notifications are optional and disabled by default. Prefer a provider-neutral SMTP-compatible configuration; do not provision a continuously running email resource.
+- Cloud integration tests are opt-in. A test resource group must use a dedicated name prefix/tag and must be deleted automatically by the E2E-and-cleanup script after the test run, whether tests pass or fail. Never target a shared or production resource group. The cleanup script must require the exact resource-group name and verify its portfolio test marker before deletion.
+- No implementation step may deploy Azure resources automatically. The user runs live E2E tests and cleanup explicitly.
+
+### New approved workstreams
+
+#### Phase 7 — Low-cost durable messaging
+- [ ] 7.1 Add a broker abstraction so the API and worker do not depend directly on Azure Queue Storage.
+- [ ] 7.2 Implement Azure Service Bus Basic queue adapter using Peek-Lock, explicit Complete/Abandon/DeadLetter, bounded retries, and lock renewal.
+- [ ] 7.3 Preserve Blob-backed outbox state and pending-upload blobs; never put document bytes in broker messages.
+- [ ] 7.4 Preserve deterministic job IDs and idempotent processing because Basic tier has no broker-side duplicate detection.
+- [ ] 7.5 Add a configuration switch for the broker; retain Azure Queue Storage as a local/test fallback during migration.
+- [ ] 7.6 Add mocked tests for redelivery, lock loss, poison messages, dead-lettering, transient send failure, and duplicate job delivery.
+- [ ] 7.7 Update ARM/Terraform and .env.example for the selected Basic queue only; do not create Premium resources.
+- [ ] 7.8 Add a PowerShell E2E runner that executes the user-selected live tests and deletes only the explicitly named, correctly tagged portfolio test resource group in its finally block. Include a separate dry-run/confirmation mode and document that deletion is irreversible.
+
+**Acceptance:** Offline CI uses fakes and provisions nothing; broker adapter contract tests pass; E2E cleanup is guarded and cannot target an unmarked resource group.
+
+#### Phase 8 — Environment-driven model configuration
+- [ ] 8.1 Move chat LLM provider and model IDs to environment settings; no model ID remains hardcoded in orchestration code.
+- [ ] 8.2 Support Anthropic, Gemini, and OpenAI chat providers through a common response interface.
+- [ ] 8.3 Set Claude Haiku as the default chat model; allow Sonnet or Opus by changing LLM_MODEL only, with LLM_PROVIDER=anthropic.
+- [ ] 8.4 Allow Gemini and OpenAI chat models by changing LLM_PROVIDER and LLM_MODEL; validate the required provider key at startup.
+- [ ] 8.5 Move the Gemini embedding model ID and output dimensions to environment settings; allow model changes without source edits.
+- [ ] 8.6 Ensure ingestion and query embeddings use exactly the same provider/model/dimensions. Changing embedding model or dimensions requires rebuilding/re-indexing the vector index; document this migration constraint.
+- [ ] 8.7 Make extraction/vision provider model IDs configurable through environment variables as well.
+- [ ] 8.8 Add provider adapter tests with mocked SDK clients and configuration validation tests.
+- [ ] 8.9 Document example .env switches for Claude Haiku/Sonnet/Opus, Gemini, and OpenAI.
+
+**Acceptance:** Model/provider changes require only environment configuration and process restart; all adapters pass mocked contract tests; no secret or model ID is embedded in business logic.
+
+#### Phase 9 — Knowledge Base document catalogue
+- [ ] 9.1 Add an authenticated GET /api/documents endpoint listing distinct active indexed documents.
+- [ ] 9.2 Return filename, department, upload/last-modified timestamp, file size in bytes and human-readable size, document version, and active/indexed status.
+- [ ] 9.3 Resolve upload date and size from the active Blob properties; exclude archive and pending blobs.
+- [ ] 9.4 Enforce the caller's department-read authorization for every returned document.
+- [ ] 9.5 Add a separate Streamlit Knowledge Base page/menu item with department filter, refresh, document count, filename, upload date, size, and status.
+- [ ] 9.6 Show empty, loading, authorization, and backend-error states clearly.
+- [ ] 9.7 Add mocked API and UI helper tests for deduplication, missing Blob metadata, filtering, and authorization.
+
+**Acceptance:** The catalogue shows only active indexed documents and displays filename, department, Blob last-modified/upload timestamp, and size; access is department-scoped.
+
+#### Phase 10 — Cost-safe validation and documentation
+- [ ] 10.1 Keep normal CI fully offline and resource-free.
+- [ ] 10.2 Add an explicit live E2E checklist for queue, bulk upload, model switching, document catalogue, and teardown.
+- [ ] 10.3 Update architecture diagrams, .env.example, ARM/Terraform, and README only after each feature is implemented and CI is green.
+- [ ] 10.4 Record which checks are automated offline and which require the user's live Azure credentials/resources.
+- [ ] 10.5 Verify that all created test resources are removed by the cleanup workflow; do not claim live Azure validation from mocked CI.
+
+**Acceptance:** README describes only implemented and verified behavior; all paid-resource tests remain user-triggered and cleanup-protected.
+
+### Model configuration contract (target)
+    LLM_PROVIDER=anthropic
+    LLM_MODEL=claude-haiku-5-5
+    GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+    GEMINI_EMBEDDING_DIMENSIONS=768
+
+For Claude model changes, set LLM_PROVIDER=anthropic and change LLM_MODEL to the model identifier enabled for the user's Anthropic account (Haiku, Sonnet, or Opus). For Gemini/OpenAI chat, change provider and model together. Provider API keys remain separate environment secrets. Model changes take effect after restarting the API/worker processes.
+
+Changing the embedding model or vector dimensions is not a simple chat-model switch: the Search index dimensions and all stored document vectors must match. The supported change procedure must therefore rebuild/re-index the knowledge base rather than mixing vectors from different embedding spaces.

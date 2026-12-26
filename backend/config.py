@@ -9,9 +9,17 @@ class Settings(BaseSettings):
     AZURE_SEARCH_ENDPOINT: str
     AZURE_SEARCH_ADMIN_KEY: str
     AZURE_SEARCH_INDEX_NAME: str = "multidept-rag-index"
-    GEMINI_API_KEY: str
-    ANTHROPIC_API_KEY: str
+    GEMINI_API_KEY: str | None = None
+    ANTHROPIC_API_KEY: str | None = None
     OPENAI_API_KEY: str | None = None
+    LLM_PROVIDER: Literal["anthropic", "gemini", "openai"] = "anthropic"
+    LLM_MODEL: str = "claude-haiku-5-5"
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
+    GEMINI_EMBEDDING_DIMENSIONS: int = Field(default=768, ge=1, le=3072)
+    GEMINI_VISION_MODEL: str = "gemini-3.1-flash-lite"
+    ANTHROPIC_VISION_MODEL: str = "claude-haiku-5-5"
+    OPENAI_VISION_MODEL: str = "gpt-6.1-terra"
+    AZURE_DOCUMENT_INTELLIGENCE_MODEL: str = "prebuilt-layout"
     AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT: str | None = None
     AZURE_DOCUMENT_INTELLIGENCE_KEY: str | None = None
     INGESTION_QUEUE_ENABLED: bool = False
@@ -67,6 +75,16 @@ class Settings(BaseSettings):
             or not self.LOCAL_DEMO_DEPARTMENTS.strip()
         ):
             raise ValueError("Local demo subject, roles, and departments must be configured.")
+        if self.LLM_PROVIDER == "anthropic" and not self.ANTHROPIC_API_KEY:
+            raise ValueError("ANTHROPIC_API_KEY is required when LLM_PROVIDER=anthropic.")
+        if self.LLM_PROVIDER == "gemini" and not self.GEMINI_API_KEY:
+            raise ValueError("GEMINI_API_KEY is required when LLM_PROVIDER=gemini.")
+        if self.LLM_PROVIDER == "openai" and not self.OPENAI_API_KEY:
+            raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai.")
+        if not self.GEMINI_API_KEY:
+            raise ValueError("GEMINI_API_KEY is required for the configured Gemini embedding provider.")
+        if not self.LLM_MODEL.strip() or not self.GEMINI_EMBEDDING_MODEL.strip():
+            raise ValueError("LLM_MODEL and GEMINI_EMBEDDING_MODEL must not be empty.")
         if self.ARCHIVED_BLOB_ACCESS_TIER not in {"Hot", "Cool", "Cold", "Archive"}:
             raise ValueError("ARCHIVED_BLOB_ACCESS_TIER must be Hot, Cool, Cold, or Archive.")
         if not self.DOCUMENT_ARCHIVE_PREFIX.strip("/"):

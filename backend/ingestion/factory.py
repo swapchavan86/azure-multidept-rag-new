@@ -18,20 +18,20 @@ class ParserFactory:
             providers.append(("azure_document_intelligence", lambda: AzureDocumentIntelligenceParser(
                 self.settings.AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT,
                 self.settings.AZURE_DOCUMENT_INTELLIGENCE_KEY,
-                azure.get("model", "prebuilt-layout"))))
+                self.settings.AZURE_DOCUMENT_INTELLIGENCE_MODEL)))
 
         gemini = self.config.get("gemini", {})
         if self.settings.GEMINI_API_KEY and gemini.get("enabled", True):
             providers.append(("gemini", lambda: GeminiVisionParser(
-                self.settings.GEMINI_API_KEY, gemini.get("model", "gemini-3.1-flash-lite"))))
+                self.settings.GEMINI_API_KEY, self.settings.GEMINI_VISION_MODEL)))
 
         openai = self.config.get("openai", {})
         if self.settings.OPENAI_API_KEY and openai.get("enabled", True):
             providers.append(("openai", lambda: OpenAIVisionParser(
-                self.settings.OPENAI_API_KEY, openai.get("model", "gpt-6.1-terra"))))
+                self.settings.OPENAI_API_KEY, self.settings.OPENAI_VISION_MODEL)))
 
         anthropic = self.config.get("anthropic", {})
         if self.settings.ANTHROPIC_API_KEY and anthropic.get("enabled", True):
             providers.append(("anthropic", lambda: AnthropicVisionParser(
-                self.settings.ANTHROPIC_API_KEY, anthropic.get("model", "claude-haiku-5-5"))))
+                self.settings.ANTHROPIC_API_KEY, self.settings.ANTHROPIC_VISION_MODEL)))
         return providers

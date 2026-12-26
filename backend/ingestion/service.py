@@ -7,11 +7,10 @@ from azure.core.credentials import AzureKeyCredential
 from azure.core.exceptions import ResourceNotFoundError
 from azure.search.documents import SearchClient
 from azure.storage.blob import BlobServiceClient
-from google import genai
-from google.genai import types
 
 from backend.chunking import process_document_chunks
 from backend.config import settings
+from backend.embeddings import embed_texts
 from backend.ingestion.adapter import to_legacy_pages
 from backend.ingestion.document_lock import DocumentBlobLease
 from backend.ingestion.preprocessing import validate_upload, DocumentValidationError
@@ -27,7 +26,6 @@ class DocumentIngestionService:
         self.settings = app_settings
         self.blob_service = BlobServiceClient.from_connection_string(
             app_settings.AZURE_STORAGE_CONNECTION_STRING)
-        self.gemini_client = genai.Client(api_key=app_settings.GEMINI_API_KEY)
         self.parser = parser
 
     def _active_blob(self, department: str, filename: str):
@@ -157,15 +155,11 @@ class DocumentIngestionService:
         embedding_batch_size = self.settings.INGESTION_EMBEDDING_BATCH_SIZE
         for offset in range(0, len(chunks), embedding_batch_size):
             batch = chunks[offset:offset + embedding_batch_size]
-            response = self.gemini_client.models.embed_content(
-                model="gemini-embedding-001",
-                contents=[chunk["content"] for chunk in batch],
-                config=types.EmbedContentConfig(output_dimensionality=768),
-            )
-            if not response.embeddings or len(response.embeddings) != len(batch):
+            vectors = embed_texts([chunk["content"] for chunk in batch], self.settings)
+            if len(vectors) != len(batch):
                 raise RuntimeError("Embedding provider returned an unexpected number of vectors.")
-            for chunk, embedding in zip(batch, response.embeddings):
-                chunk["content_vector"] = embedding.values
+            for chunk, vector in zip(batch, vectors):
+                chunk["content_vector"] = vector
 
         search_batch_size = self.settings.INGESTION_SEARCH_BATCH_SIZE
         for offset in range(0, len(chunks), search_batch_size):

@@ -100,7 +100,7 @@ def validate_upload(file_bytes: bytes, filename: str) -> str:
         except DocumentValidationError:
             raise
         except Exception as exc:
-            raise DocumentValidationError("PDF file is invalid or corrupted.") from exc
+            raise DocumentValidationError("PDF content is invalid or corrupted.") from exc
     elif ext == ".docx":
         _validate_docx_package(file_bytes)
         try:

@@ -22,7 +22,7 @@ def test_valid_pdf_is_accepted():
     [
         (b"%PDF-this-is-not-a-valid-pdf", "broken.pdf"),
         (b"PK\\x03\\x04broken", "broken.docx"),
-        (b"\\xff\\xfe\\x00", "bad.txt"),
+        (bytes([0xff, 0xfe, 0x00]), "bad.txt"),
         (b"", "empty.txt"),
     ],
 )

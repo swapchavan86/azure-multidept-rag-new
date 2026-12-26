@@ -22,12 +22,15 @@ An enterprise document-ingestion and knowledge-retrieval application built with 
 - Supports synchronous ingestion and optional background processing through Azure Queue Storage.
 - Stores pending source files and job-status records in Azure Blob Storage.
 - Returns a job ID and exposes a status endpoint for queued, processing, retrying, completed, and failed states.
+- Derives a deterministic idempotency key from department, filename, and SHA-256 content hash; conditional status-blob creation elects one queue dispatcher for repeated identical uploads.
+- Serializes ingestion for each department and filename with a renewable Azure Blob lease, protecting version promotion from concurrent workers.
 - Renews queue-message visibility leases while long-running jobs are active.
 - Uses bounded retries and terminal job-status retention cleanup.
 - Uses at-least-once processing semantics; downstream operations must tolerate retries.
 
 ### Document identity, versioning and archival
-- Calculates a SHA-256 hash for each uploaded file. If the hash matches the active Blob, ingestion is skipped.
+- Calculates a SHA-256 hash for each uploaded file and uses it to identify a content version within a department and filename.
+- Re-indexes identical source bytes to reconcile incomplete Azure AI Search promotion; it does not create a new archive version when the active content is unchanged.
 - A changed file with the same department and filename receives a new version-specific chunk identity.
 - New chunks are staged as inactive and are excluded from RAG retrieval until the source Blob has been promoted.
 - Before replacing the active source Blob, the previous file is copied into the configured archive prefix with its content hash and archival timestamp in Blob metadata.
@@ -42,6 +45,16 @@ An enterprise document-ingestion and knowledge-retrieval application built with 
 - Produces context-grounded responses with inline references in the format `[Source: filename | Page: X | ChunkID: Y]`.
 - Displays retrieved source chunks, department routing, and semantic reranker scores in the Streamlit chat interface.
 - Disables chat input while a query is executing and displays a processing indicator.
+
+### API reliability and observability
+- Adds or validates an `X-Request-ID` UUID for each request and returns it in the response header.
+- Emits structured request-completion logs with request ID, method, path, HTTP status, and duration.
+- Returns a safe generic JSON error with the correlation ID for unhandled API exceptions.
+- Exposes `/health/live` for process liveness and `/health/ready` for startup readiness.
+
+### Retrieval evaluation
+- Provides offline `Recall@K`, `Precision@K`, mean reciprocal rank (MRR), and binary-relevance `nDCG@K` metrics, plus aggregate evaluation across labeled retrieval cases.
+- Keeps evaluation deterministic and independent of paid Azure or model-provider calls; reported offline metrics are not live-service quality measurements.
 
 ### User interface
 - Streamlit landing page with backend connectivity check.
@@ -62,6 +75,7 @@ flowchart TB
 
     subgraph API["FastAPI application"]
         INGEST_API["POST /api/ingest"]
+        HEALTH["Liveness and readiness probes"]
         STATUS_API["GET /api/ingest/status/{job_id}"]
         CHAT_API["POST /api/chat"]
         EXTRACT["Extraction provider router"]
@@ -178,7 +192,8 @@ sequenceDiagram
 - The previous Blob is copied to the archive prefix before the active Blob is overwritten. If archive creation or active Blob upload fails, the previous active Blob is not intentionally overwritten.
 - Azure AI Search does not provide a transaction spanning all chunk updates. If a Search activation/deactivation operation partially fails after the Blob is promoted, the API reports an error; retry ingestion with the same file to reconcile the Search index.
 - This is an archive copy, not a physical move: the old active Blob remains until the replacement upload succeeds.
-- Concurrent uploads for the same department and filename should be serialized by the caller/worker. The current implementation does not provide a distributed per-document lock.
+- Per-document Blob leases serialize concurrent ingestion for the same department and filename. Lease renewal failure stops further promotion steps; the worker can retry the job.
+- Azure AI Search updates are not transactional. If a multi-document operation partially fails, re-ingesting the same source re-stages chunks and reconciles active Search records.
 
 ### Archive configuration
 
@@ -193,7 +208,7 @@ The active source is stored at `{department}/{filename}`. Archived versions are 
 
 Supported tiers are `Hot`, `Cool`, `Cold`, and `Archive`. `Cool` is the default for retained policy versions that may need occasional access. `Archive` is an offline tier: a Blob must be rehydrated before it can be read, so do not use it if an older policy must be retrieved immediately. Tier availability and minimum-retention / early-deletion charges depend on the storage account redundancy and Azure Storage pricing rules; validate these before selecting a tier.
 
-An upload with identical bytes for the same department and filename returns `status=unchanged` and skips extraction, embeddings, and indexing. A changed file gets a content-hash-based version identity. The current identity scope is department plus filename; identical files uploaded with different names are not deduplicated.
+An upload with identical bytes for the same department and filename returns `status=unchanged` after re-indexing and reconciling the Search records; no additional archive version is created. A changed file gets a content-hash-based version identity. The current identity scope is department plus filename; identical files uploaded with different names are not deduplicated.
 
 ### Query and retrieval sequence
 
@@ -238,7 +253,7 @@ sequenceDiagram
 ## Repository structure
 
 ```text
-azure-multidept-rag-new/
+azure-multidept-rag/
 ├── .github/
 │   └── workflows/
 │       └── ci.yml
@@ -247,6 +262,7 @@ azure-multidept-rag-new/
 │   └── DocumentsInBlobStorageforAI.png
 ├── backend/
 │   ├── ingestion/
+│   │   ├── document_lock.py
 │   │   ├── providers/
 │   │   ├── adapter.py
 │   │   ├── lease.py
@@ -255,6 +271,8 @@ azure-multidept-rag-new/
 │   │   ├── router.py
 │   │   ├── service.py
 │   │   └── worker.py
+│   ├── evaluation.py
+│   ├── observability.py
 │   ├── azure_search.py
 │   ├── chunking.py
 │   ├── config.py
@@ -299,8 +317,8 @@ azure-multidept-rag-new/
 Clone the repository and create a virtual environment:
 
 ```bash
-git clone https://github.com/swapchavan86/azure-multidept-rag-new.git
-cd azure-multidept-rag-new
+git clone https://github.com/swapchavan86/azure-multidept-rag.git
+cd azure-multidept-rag
 python -m venv .venv
 ```
 
@@ -396,16 +414,16 @@ Run Python compilation and automated tests:
 
 ```bash
 python -m compileall -q backend tests
-python -m pytest -q
+python -m pytest --cov=backend --cov-report=term-missing -q
 ```
 
-GitHub Actions runs dependency installation, Python compilation, and pytest on feature branch pushes and pull requests targeting `main`. Cloud integration tests require configured Azure and model-provider resources; provider calls are mocked in the automated test suite where applicable.
+GitHub Actions runs dependency installation, Python compilation, Ruff checks for critical error classes, Bandit security analysis, and pytest with a coverage report on feature branch pushes and pull requests targeting `main`. Cloud integration tests require configured Azure and model-provider resources; the CI suite does not claim live cloud validation.
 
 ## Known limitations
 
 - Extraction confidence values are deterministic heuristics, not calibrated probabilities.
 - DOCX page numbering is represented as one logical page.
 - SVG and malformed or unsupported embedded media are skipped.
-- Queue delivery is at-least-once rather than exactly-once.
+- Queue delivery is at-least-once rather than exactly-once. Deterministic enqueue idempotency and per-document Blob leases reduce duplicate dispatch and concurrent processing, but do not turn Azure Queue Storage into an exactly-once transport.
 - The exported Azure templates omit the Storage child resources listed in `infra/terraform/aztfexportSkippedResources.txt`.
-- Re-ingestion replacement is keyed by department and filename; it does not perform content-hash deduplication across different filenames.
+- Re-ingestion replacement is keyed by department and filename; identical content uploaded under different filenames remains a separate document.

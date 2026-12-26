@@ -453,6 +453,22 @@ GEMINI_EMBEDDING_DIMENSIONS=768
 
 Ingestion and query-time embeddings use the same settings. Changing the embedding model or vector dimensions requires recreating/updating the Search vector field and re-indexing all documents; do not mix vectors from different embedding spaces.
 
+## Microsoft Entra ID authentication and department access
+
+The application supports Microsoft Entra delegated authentication through separate API and Streamlit app registrations. FastAPI validates the JWT signature, issuer, audience, expiry and `access_as_user` scope. Entra app roles drive both the Streamlit navigation and server-side authorization:
+
+- `rag.admin`: upload and search across all departments.
+- `rag.department.it`, `rag.department.health`, `rag.department.hr`, `rag.department.finance`: upload, chat and catalogue access restricted to the assigned department.
+- `rag.employee`: chat-only access; every query searches all configured departments. Upload and Knowledge Base navigation are not available.
+
+Department authorization is enforced in the API and search scope, not only in the UI. The Streamlit frontend uses MSAL authorization-code flow with PKCE and a public client; no client secret is required.
+
+Both provisioning paths are included:
+- Terraform creates the Entra API/client registrations, delegated scope, app roles and optional user/group assignments.
+- ARM has an opt-in Azure CLI deployment script for the same registrations and role assignments. It requires a pre-authorized user-assigned managed identity with Microsoft Graph permissions.
+
+See [Microsoft Entra ID setup](docs/ENTRA_ID_SETUP.md) for role assignment, provisioning commands, environment settings and E2E validation steps. Entra deployment is optional; local token-based demo authentication remains available with `AUTH_MODE=local`.
+
 ## Knowledge Base catalogue
 
 The Streamlit navigation includes a separate **Knowledge Base** page. It lists distinct active indexed documents with filename, department, Blob last-modified/upload timestamp, file size, chunk count, version, and status. The authenticated `GET /api/documents` endpoint enforces department-level read access. The frontend uses `RAG_API_TOKEN`, which must match the backend's `LOCAL_DEMO_TOKEN` when local demo authentication is enabled.

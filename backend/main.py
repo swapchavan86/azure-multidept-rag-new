@@ -209,11 +209,12 @@ async def ingest_document(
     chunk_strategy: str = Form("recursive"),
     identity: IdentityContext = Depends(get_identity),
 ):
+    filename = os.path.basename(file.filename or "upload")
+    notification_department = department or "unknown"
     try:
         content = await file.read(MAX_FILE_BYTES + 1)
         if len(content) > MAX_FILE_BYTES:
             raise HTTPException(status_code=413, detail=f"File exceeds the {MAX_FILE_BYTES // (1024 * 1024)} MB ingestion limit.")
-        filename = os.path.basename(file.filename or "upload")
         validate_upload(content, filename)
         if queue_service:
             scan_content(
@@ -224,6 +225,7 @@ async def ingest_document(
         if chunk_strategy not in {"recursive", "fixed", "heading"}:
             raise HTTPException(status_code=400, detail="Unsupported chunk strategy.")
         department = normalize_department(department)
+        notification_department = department
         try:
             authorize_ingestion(identity, department)
         except PermissionError as exc:
@@ -243,12 +245,20 @@ async def ingest_document(
     except HTTPException:
         raise
     except MalwareDetected as exc:
+        notify_ingestion(settings, filename=filename, department=notification_department,
+                         status="rejected", detail=str(exc))
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except MalwareScanUnavailable as exc:
+        notify_ingestion(settings, filename=filename, department=notification_department,
+                         status="failed", detail=f"Malware scanner unavailable: {exc}")
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except DocumentValidationError as exc:
+        notify_ingestion(settings, filename=filename, department=notification_department,
+                         status="skipped", detail=str(exc))
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:
+        notify_ingestion(settings, filename=filename, department=notification_department,
+                         status="skipped", detail=str(exc))
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception:
         logger.exception("Document ingestion failed")

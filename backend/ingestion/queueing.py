@@ -43,7 +43,7 @@ class IngestionQueue:
         dispatcher as the sender; concurrent/repeated requests reuse that job.
         """
         content_hash = hashlib.sha256(content).hexdigest()
-        idempotency_material = "\0".join((department, filename, content_hash))
+        idempotency_material = "\0".join((department, filename, content_hash, chunk_strategy))
         idempotency_key = hashlib.sha256(idempotency_material.encode("utf-8")).hexdigest()
         job_id = str(uuid.uuid5(uuid.NAMESPACE_URL, idempotency_key))
         pending_blob = f"ingestion-pending/{job_id}/{filename}"

@@ -127,6 +127,16 @@ def test_same_content_in_another_department_is_a_distinct_job():
     assert len(dispatcher.queue.messages) == 2
 
 
+def test_same_content_with_different_chunk_strategy_is_a_distinct_job():
+    dispatcher = _dispatcher()
+
+    first = dispatcher.enqueue(b"same-content", "policy.pdf", "IT", "recursive")
+    second = dispatcher.enqueue(b"same-content", "policy.pdf", "IT", "fixed")
+
+    assert first["job_id"] != second["job_id"]
+    assert len(dispatcher.queue.messages) == 2
+
+
 def test_invalid_job_id_returns_not_found_without_blob_lookup():
     dispatcher = _dispatcher()
     assert dispatcher.get_status("not-a-uuid") is None

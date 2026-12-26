@@ -22,7 +22,7 @@ An enterprise document-ingestion and knowledge-retrieval application built with 
 - Supports synchronous ingestion and optional background processing through Azure Queue Storage.
 - Stores pending source files and job-status records in Azure Blob Storage.
 - Returns a job ID and exposes a status endpoint for queued, processing, retrying, completed, and failed states.
-- Derives a deterministic idempotency key from department, filename, and SHA-256 content hash; conditional status-blob creation elects one queue dispatcher for repeated identical uploads.
+- Derives a deterministic idempotency key from department, filename, SHA-256 content hash, and chunking strategy; conditional status-blob creation elects one queue dispatcher for repeated identical processing requests.
 - Serializes ingestion for each department and filename with a renewable Azure Blob lease, protecting version promotion from concurrent workers.
 - Renews queue-message visibility leases while long-running jobs are active.
 - Uses bounded retries and terminal job-status retention cleanup.

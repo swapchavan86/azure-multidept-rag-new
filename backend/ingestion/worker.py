@@ -196,9 +196,10 @@ def process_message(dispatcher, service, message) -> None:
 
     except DocumentLockBusy:
         try:
+            deferred_message = lease.message
             dispatcher.queue.update_message(
-                message.id,
-                pop_receipt=message.pop_receipt,
+                deferred_message.id,
+                pop_receipt=deferred_message.pop_receipt,
                 visibility_timeout=settings.INGESTION_QUEUE_CONTENTION_VISIBILITY_SECONDS,
             )
         except Exception:

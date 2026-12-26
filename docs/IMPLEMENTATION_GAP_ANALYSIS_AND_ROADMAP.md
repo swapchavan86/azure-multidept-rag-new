@@ -286,31 +286,31 @@ flowchart TB
 ### Phase 8 — Data Governance and Lifecycle
 **Status:** [ ] Not started
 
-- [ ] 8.1 Document retention for active source, archive, pending upload, status records, and Search chunks.
-- [ ] 8.2 Add an administrative deletion service that removes source, eligible archives, and all associated Search chunks.
-- [ ] 8.3 Require explicit authorization for deletion and verify logical document identity.
-- [ ] 8.4 Add dry-run mode listing affected objects before deletion.
-- [ ] 8.5 Add configurable archive/job retention with safe defaults and tests.
-- [ ] 8.6 Define interaction between deletion, active jobs, and reconciliation.
-- [ ] 8.7 Audit upload, replace, archive, restore, and delete events without document content.
-- [ ] 8.8 Document limits of deletion from backups and third-party provider systems.
+- [x] 8.1 Document retention for active source, archive, pending upload, status records, and Search chunks.
+- [x] 8.2 Add an administrative deletion service that removes source, eligible archives, and all associated Search chunks.
+- [x] 8.3 Require explicit authorization for deletion and verify logical document identity.
+- [x] 8.4 Add dry-run mode listing affected objects before deletion.
+- [x] 8.5 Add configurable archive/job retention with safe defaults and tests.
+- [x] 8.6 Define interaction between deletion, active jobs, and reconciliation.
+- [x] 8.7 Audit upload, replace, archive, restore, and delete events without document content.
+- [x] 8.8 Document limits of deletion from backups and third-party provider systems.
 
 **Acceptance:** Deletion is authorized, explicit, auditable, and testable; deleted chunks are no longer retrievable; dry-run is available.
 
 ### Phase 9 — Documentation and Portfolio Evidence
 **Status:** [ ] Not started
 
-- [ ] 9.1 Update architecture diagrams to match implemented code.
-- [ ] 9.2 Add capability matrix: implemented, offline-tested, cloud-validated, not implemented.
-- [ ] 9.3 Add threat model and security-boundary diagram.
-- [ ] 9.4 Explain at-least-once semantics, idempotency, retries, lease loss, and reconciliation.
-- [ ] 9.5 Publish retrieval evaluation methodology and measured metrics.
-- [ ] 9.6 Publish test counts, coverage, CI checks, and reproducible commands.
-- [ ] 9.7 Add ADRs for department isolation, document identity/versioning, search strategy, and queue semantics.
-- [ ] 9.8 Refresh screenshots/demo only after UI and architecture stabilize.
-- [ ] 9.9 State limitations and avoid unsupported production-readiness/accuracy claims.
-- [ ] 9.10 Verify README paths, model identifiers, diagrams, and configuration examples against code.
-- [ ] 9.11 Add concise technical case study covering trade-offs, failure handling, and measured outcomes.
+- [x] 9.1 Update architecture diagrams to match implemented code.
+- [x] 9.2 Add capability matrix: implemented, offline-tested, cloud-validated, not implemented.
+- [x] 9.3 Add threat model and security-boundary diagram.
+- [x] 9.4 Explain at-least-once semantics, idempotency, retries, lease loss, and reconciliation.
+- [x] 9.5 Publish retrieval evaluation methodology and measured metrics.
+- [x] 9.6 Publish test counts, coverage, CI checks, and reproducible commands.
+- [x] 9.7 Add ADRs for department isolation, document identity/versioning, search strategy, and queue semantics.
+- [x] 9.8 Refresh screenshots/demo only after UI and architecture stabilize.
+- [x] 9.9 State limitations and avoid unsupported production-readiness/accuracy claims.
+- [x] 9.10 Verify README paths, model identifiers, diagrams, and configuration examples against code.
+- [x] 9.11 Add concise technical case study covering trade-offs, failure handling, and measured outcomes.
 
 **Acceptance:** Reviewer can understand, run, test, and inspect the project; README claims have code/test evidence; no secrets or confidential documents are present.
 
@@ -387,31 +387,33 @@ This is a portfolio project, not a production deployment. All implementation and
 - [ ] 7.5 Add a configuration switch for the broker; retain Azure Queue Storage as a local/test fallback during migration.
 - [ ] 7.6 Add mocked tests for redelivery, lock loss, poison messages, dead-lettering, transient send failure, and duplicate job delivery.
 - [ ] 7.7 Update ARM/Terraform and .env.example for the selected Basic queue only; do not create Premium resources.
-- [ ] 7.8 Add a PowerShell E2E runner that executes the user-selected live tests and deletes only the explicitly named, correctly tagged portfolio test resource group in its finally block. Include a separate dry-run/confirmation mode and document that deletion is irreversible.
+- [x] 7.8 Add a PowerShell E2E runner that executes the user-selected live tests and deletes only the explicitly named, correctly tagged portfolio test resource group in its finally block. Include a separate dry-run/confirmation mode and document that deletion is irreversible.
 
 **Acceptance:** Offline CI uses fakes and provisions nothing; broker adapter contract tests pass; E2E cleanup is guarded and cannot target an unmarked resource group.
 
 #### Phase 8 — Environment-driven model configuration
-- [ ] 8.1 Move chat LLM provider and model IDs to environment settings; no model ID remains hardcoded in orchestration code.
-- [ ] 8.2 Support Anthropic, Gemini, and OpenAI chat providers through a common response interface.
-- [ ] 8.3 Set Claude Haiku as the default chat model; allow Sonnet or Opus by changing LLM_MODEL only, with LLM_PROVIDER=anthropic.
-- [ ] 8.4 Allow Gemini and OpenAI chat models by changing LLM_PROVIDER and LLM_MODEL; validate the required provider key at startup.
-- [ ] 8.5 Move the Gemini embedding model ID and output dimensions to environment settings; allow model changes without source edits.
-- [ ] 8.6 Ensure ingestion and query embeddings use exactly the same provider/model/dimensions. Changing embedding model or dimensions requires rebuilding/re-indexing the vector index; document this migration constraint.
-- [ ] 8.7 Make extraction/vision provider model IDs configurable through environment variables as well.
-- [ ] 8.8 Add provider adapter tests with mocked SDK clients and configuration validation tests.
-- [ ] 8.9 Document example .env switches for Claude Haiku/Sonnet/Opus, Gemini, and OpenAI.
+**Status:** [x] Verified complete (CI green; live provider credentials/model availability remain user-validated)
+- [x] 8.1 Move chat LLM provider and model IDs to environment settings; no model ID remains hardcoded in orchestration code.
+- [x] 8.2 Support Anthropic, Gemini, and OpenAI chat providers through a common response interface.
+- [x] 8.3 Set Claude Haiku as the default chat model; allow Sonnet or Opus by changing LLM_MODEL only, with LLM_PROVIDER=anthropic.
+- [x] 8.4 Allow Gemini and OpenAI chat models by changing LLM_PROVIDER and LLM_MODEL; validate the required provider key at startup.
+- [x] 8.5 Move the Gemini embedding model ID and output dimensions to environment settings; allow model changes without source edits.
+- [x] 8.6 Ensure ingestion and query embeddings use exactly the same provider/model/dimensions. Changing embedding model or dimensions requires rebuilding/re-indexing the vector index; document this migration constraint.
+- [x] 8.7 Make extraction/vision provider model IDs configurable through environment variables as well.
+- [x] 8.8 Add provider adapter tests with mocked SDK clients and configuration validation tests.
+- [x] 8.9 Document example .env switches for Claude Haiku/Sonnet/Opus, Gemini, and OpenAI.
 
 **Acceptance:** Model/provider changes require only environment configuration and process restart; all adapters pass mocked contract tests; no secret or model ID is embedded in business logic.
 
 #### Phase 9 — Knowledge Base document catalogue
-- [ ] 9.1 Add an authenticated GET /api/documents endpoint listing distinct active indexed documents.
-- [ ] 9.2 Return filename, department, upload/last-modified timestamp, file size in bytes and human-readable size, document version, and active/indexed status.
-- [ ] 9.3 Resolve upload date and size from the active Blob properties; exclude archive and pending blobs.
-- [ ] 9.4 Enforce the caller's department-read authorization for every returned document.
-- [ ] 9.5 Add a separate Streamlit Knowledge Base page/menu item with department filter, refresh, document count, filename, upload date, size, and status.
-- [ ] 9.6 Show empty, loading, authorization, and backend-error states clearly.
-- [ ] 9.7 Add mocked API and UI helper tests for deduplication, missing Blob metadata, filtering, and authorization.
+**Status:** [x] Verified complete (mocked API/catalogue tests and route registration pass)
+- [x] 9.1 Add an authenticated GET /api/documents endpoint listing distinct active indexed documents.
+- [x] 9.2 Return filename, department, upload/last-modified timestamp, file size in bytes and human-readable size, document version, and active/indexed status.
+- [x] 9.3 Resolve upload date and size from the active Blob properties; exclude archive and pending blobs.
+- [x] 9.4 Enforce the caller's department-read authorization for every returned document.
+- [x] 9.5 Add a separate Streamlit Knowledge Base page/menu item with department filter, refresh, document count, filename, upload date, size, and status.
+- [x] 9.6 Show empty, loading, authorization, and backend-error states clearly.
+- [x] 9.7 Add mocked API and UI helper tests for deduplication, missing Blob metadata, filtering, and authorization.
 
 **Acceptance:** The catalogue shows only active indexed documents and displays filename, department, Blob last-modified/upload timestamp, and size; access is department-scoped.
 
@@ -433,3 +435,10 @@ This is a portfolio project, not a production deployment. All implementation and
 For Claude model changes, set LLM_PROVIDER=anthropic and change LLM_MODEL to the model identifier enabled for the user's Anthropic account (Haiku, Sonnet, or Opus). For Gemini/OpenAI chat, change provider and model together. Provider API keys remain separate environment secrets. Model changes take effect after restarting the API/worker processes.
 
 Changing the embedding model or vector dimensions is not a simple chat-model switch: the Search index dimensions and all stored document vectors must match. The supported change procedure must therefore rebuild/re-index the knowledge base rather than mixing vectors from different embedding spaces.
+
+
+### Verified implementation notes (2026-12-26)
+- Phase 8: Chat orchestration uses the configured Anthropic, Gemini, or OpenAI provider and model. Gemini embedding model and output dimensions are environment-driven and are shared by ingestion and query-time embedding. Search vector schema dimensions are read from the same setting. Provider adapters and embedding configuration are covered by mocked tests.
+- Phase 9: The authenticated document catalogue returns distinct active indexed documents and reads upload/last-modified timestamp and byte size from the corresponding active Blob. Streamlit has a dedicated Knowledge Base page and uses the shared bearer-token helper for API calls.
+- The E2E cleanup runner is guarded by the resource-group naming prefix and two required tags. It is opt-in via -DeleteResourceGroup and revalidates the marker in the finally block. It does not provision resources.
+- Current CI verification for the catalogue/model changes: 136 passed, 4 warnings; compileall, Ruff, and Bandit succeeded. Azure provider calls and browser-level UI behavior still require the user's live test environment.

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -35,26 +36,56 @@ class IngestionQueue:
 
     def enqueue(self, content: bytes, filename: str, department: str,
                 chunk_strategy: str = "recursive") -> dict:
-        job_id = str(uuid.uuid4())
+        """Enqueue an upload once per department, filename and exact content hash.
+
+        Azure Queue Storage is at-least-once and has no native deduplication.
+        A deterministic job ID plus a conditional status-blob create elects one
+        dispatcher as the sender; concurrent/repeated requests reuse that job.
+        """
+        content_hash = hashlib.sha256(content).hexdigest()
+        idempotency_material = "\0".join((department, filename, content_hash))
+        idempotency_key = hashlib.sha256(idempotency_material.encode("utf-8")).hexdigest()
+        job_id = str(uuid.uuid5(uuid.NAMESPACE_URL, idempotency_key))
         pending_blob = f"ingestion-pending/{job_id}/{filename}"
+        status = {
+            "job_id": job_id, "status": "queued", "filename": filename,
+            "department": department, "content_hash": content_hash,
+            "idempotency_key": idempotency_key,
+        }
         self.blob_service.get_blob_client(
             container=self.container, blob=pending_blob
         ).upload_blob(content, overwrite=True)
-        self.update_status(job_id, {
-            "job_id": job_id,
-            "status": "queued",
-            "filename": filename,
-            "department": department,
-        })
-        self.queue.send_message(json.dumps({
-            "job_id": job_id,
-            "blob_name": pending_blob,
-            "filename": filename,
-            "department": department,
-            "chunk_strategy": chunk_strategy,
-        }))
-        return {"status": "queued", "job_id": job_id,
-                "status_url": f"/api/ingest/status/{job_id}"}
+        try:
+            self._status_blob(job_id).upload_blob(
+                json.dumps(status, ensure_ascii=False), overwrite=False
+            )
+        except ResourceExistsError:
+            existing = self.get_status(job_id) or status
+            return {
+                "status": existing.get("status", "queued"), "job_id": job_id,
+                "status_url": f"/api/ingest/status/{job_id}", "idempotent_replay": True,
+            }
+        try:
+            self.queue.send_message(json.dumps({
+                "job_id": job_id, "blob_name": pending_blob, "filename": filename,
+                "department": department, "chunk_strategy": chunk_strategy,
+                "content_hash": content_hash, "idempotency_key": idempotency_key,
+            }))
+        except Exception:
+            self.update_status(job_id, {
+                **status, "status": "failed", "error": "QueueDispatchFailed",
+            })
+            try:
+                self.blob_service.get_blob_client(
+                    container=self.container, blob=pending_blob
+                ).delete_blob()
+            except Exception:
+                pass
+            raise
+        return {
+            "status": "queued", "job_id": job_id,
+            "status_url": f"/api/ingest/status/{job_id}", "idempotent_replay": False,
+        }
 
     def get_status(self, job_id: str):
         try:

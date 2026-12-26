@@ -21,6 +21,8 @@ def test_arm_template_contains_optional_entra_app_registration_deployment():
         assert role in script
     assert "access_as_user" in script
     assert "jwksUrl" in script
+    assert "appRoleAssignedTo" in script
+    assert "entraRoleAssignments" in template["parameters"]
 
 
 def test_terraform_declares_api_and_public_client_applications_and_roles():

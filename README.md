@@ -22,12 +22,15 @@ An enterprise document-ingestion and knowledge-retrieval application built with 
 - Supports synchronous ingestion and optional background processing through Azure Queue Storage.
 - Stores pending source files and job-status records in Azure Blob Storage.
 - Returns a job ID and exposes a status endpoint for queued, processing, retrying, completed, and failed states.
+- Derives a deterministic idempotency key from department, filename, SHA-256 content hash, and chunking strategy; conditional status-blob creation elects one queue dispatcher for repeated identical processing requests.
+- Serializes ingestion for each department and filename with a renewable Azure Blob lease, protecting version promotion from concurrent workers.
 - Renews queue-message visibility leases while long-running jobs are active.
 - Uses bounded retries and terminal job-status retention cleanup.
 - Uses at-least-once processing semantics; downstream operations must tolerate retries.
 
 ### Document identity, versioning and archival
-- Calculates a SHA-256 hash for each uploaded file. If the hash matches the active Blob, ingestion is skipped.
+- Calculates a SHA-256 hash for each uploaded file and uses it to identify a content version within a department and filename.
+- Re-indexes identical source bytes to reconcile incomplete Azure AI Search promotion; it does not create a new archive version when the active content is unchanged.
 - A changed file with the same department and filename receives a new version-specific chunk identity.
 - New chunks are staged as inactive and are excluded from RAG retrieval until the source Blob has been promoted.
 - Before replacing the active source Blob, the previous file is copied into the configured archive prefix with its content hash and archival timestamp in Blob metadata.
@@ -42,6 +45,21 @@ An enterprise document-ingestion and knowledge-retrieval application built with 
 - Produces context-grounded responses with inline references in the format `[Source: filename | Page: X | ChunkID: Y]`.
 - Displays retrieved source chunks, department routing, and semantic reranker scores in the Streamlit chat interface.
 - Disables chat input while a query is executing and displays a processing indicator.
+
+### API reliability and observability
+- Adds or validates an `X-Request-ID` UUID for each request and returns it in the response header.
+- Emits structured request-completion logs with request ID, method, path, HTTP status, and duration.
+- Returns a safe generic JSON error with the correlation ID for unhandled API exceptions.
+- Exposes `/health/live` for process liveness and `/health/ready` for startup readiness.
+
+### Retrieval evaluation
+- Provides offline `Recall@K`, `Precision@K`, mean reciprocal rank (MRR), and binary-relevance `nDCG@K` metrics, plus aggregate evaluation across labeled retrieval cases.
+- Includes a labeled retrieval fixture and a CLI: `python -m backend.evaluation tests/rag_retrieval_dataset.json --k 3`.
+- Keeps evaluation deterministic and independent of paid Azure or model-provider calls; the fixture is a metric smoke test, not a live-service quality measurement.
+
+### Bulk document ingestion
+- Supports up to 20 documents per API batch with independent per-file validation, malware scanning, queue jobs, status reporting, and skip/reject messages.
+- Enforces a 100 MB per-file limit and a configurable aggregate bulk-request limit (500 MB by default). Files are queued individually so one invalid document does not stop the remaining batch.
 
 ### User interface
 - Streamlit landing page with backend connectivity check.
@@ -62,6 +80,7 @@ flowchart TB
 
     subgraph API["FastAPI application"]
         INGEST_API["POST /api/ingest"]
+        HEALTH["Liveness and readiness probes"]
         STATUS_API["GET /api/ingest/status/{job_id}"]
         CHAT_API["POST /api/chat"]
         EXTRACT["Extraction provider router"]
@@ -178,7 +197,8 @@ sequenceDiagram
 - The previous Blob is copied to the archive prefix before the active Blob is overwritten. If archive creation or active Blob upload fails, the previous active Blob is not intentionally overwritten.
 - Azure AI Search does not provide a transaction spanning all chunk updates. If a Search activation/deactivation operation partially fails after the Blob is promoted, the API reports an error; retry ingestion with the same file to reconcile the Search index.
 - This is an archive copy, not a physical move: the old active Blob remains until the replacement upload succeeds.
-- Concurrent uploads for the same department and filename should be serialized by the caller/worker. The current implementation does not provide a distributed per-document lock.
+- Per-document Blob leases serialize concurrent ingestion for the same department and filename. Lease renewal failure stops further promotion steps; the worker can retry the job.
+- Azure AI Search updates are not transactional. If a multi-document operation partially fails, re-ingesting the same source re-stages chunks and reconciles active Search records.
 
 ### Archive configuration
 
@@ -193,7 +213,7 @@ The active source is stored at `{department}/{filename}`. Archived versions are 
 
 Supported tiers are `Hot`, `Cool`, `Cold`, and `Archive`. `Cool` is the default for retained policy versions that may need occasional access. `Archive` is an offline tier: a Blob must be rehydrated before it can be read, so do not use it if an older policy must be retrieved immediately. Tier availability and minimum-retention / early-deletion charges depend on the storage account redundancy and Azure Storage pricing rules; validate these before selecting a tier.
 
-An upload with identical bytes for the same department and filename returns `status=unchanged` and skips extraction, embeddings, and indexing. A changed file gets a content-hash-based version identity. The current identity scope is department plus filename; identical files uploaded with different names are not deduplicated.
+An upload with identical bytes for the same department and filename returns `status=unchanged` after re-indexing and reconciling the Search records; no additional archive version is created. A changed file gets a content-hash-based version identity. The current identity scope is department plus filename; identical files uploaded with different names are not deduplicated.
 
 ### Query and retrieval sequence
 
@@ -238,7 +258,7 @@ sequenceDiagram
 ## Repository structure
 
 ```text
-azure-multidept-rag-new/
+azure-multidept-rag/
 ├── .github/
 │   └── workflows/
 │       └── ci.yml
@@ -247,6 +267,7 @@ azure-multidept-rag-new/
 │   └── DocumentsInBlobStorageforAI.png
 ├── backend/
 │   ├── ingestion/
+│   │   ├── document_lock.py
 │   │   ├── providers/
 │   │   ├── adapter.py
 │   │   ├── lease.py
@@ -255,6 +276,8 @@ azure-multidept-rag-new/
 │   │   ├── router.py
 │   │   ├── service.py
 │   │   └── worker.py
+│   ├── evaluation.py
+│   ├── observability.py
 │   ├── azure_search.py
 │   ├── chunking.py
 │   ├── config.py
@@ -299,8 +322,8 @@ azure-multidept-rag-new/
 Clone the repository and create a virtual environment:
 
 ```bash
-git clone https://github.com/swapchavan86/azure-multidept-rag-new.git
-cd azure-multidept-rag-new
+git clone https://github.com/swapchavan86/azure-multidept-rag.git
+cd azure-multidept-rag
 python -m venv .venv
 ```
 
@@ -374,15 +397,85 @@ The API creates the queue when queue mode is enabled. The worker renews message 
 
 ## Extraction provider configuration
 
-Provider settings and model names are maintained in `config.yaml`. The extraction pipeline attempts native parsing first and invokes configured OCR or vision providers when required. Optional provider credentials are configured through environment variables:
+Provider enablement remains in `config.yaml`; all vision model IDs and chat model selection are environment-driven. The extraction pipeline attempts native parsing first and invokes configured OCR or vision providers when required. Provider credentials are configured through environment variables:
 
 ```env
 AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://<resource-name>.cognitiveservices.azure.com/
 AZURE_DOCUMENT_INTELLIGENCE_KEY=<document-intelligence-key>
 OPENAI_API_KEY=<openai-api-key>
+LLM_PROVIDER=anthropic
+LLM_MODEL=claude-haiku-5-5
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+GEMINI_EMBEDDING_DIMENSIONS=768
+GEMINI_VISION_MODEL=gemini-3.1-flash-lite
+ANTHROPIC_VISION_MODEL=claude-haiku-5-5
+OPENAI_VISION_MODEL=gpt-6.1-terra
+AZURE_DOCUMENT_INTELLIGENCE_MODEL=prebuilt-layout
 ```
 
 The extraction adapter preserves the existing chunking and indexing contract. DOCX is represented as one logical page because physical page boundaries are not stable in the parser. Embedded raster images are extracted and sent through the configured vision fallback; unsupported SVG and malformed media are skipped.
+
+## Malware scanning and upload limits
+
+ClamAV scanning is enabled by default and uses the ClamAV TCP INSTREAM protocol. The API fails closed: if the scanner is unavailable, an upload is not queued or indexed. Run a ClamAV daemon reachable by the API and worker processes on the configured host and port. Configure ClamAV `StreamMaxLength` above the 100 MB per-file limit (for example, 110M) and set `MaxFileSize`/`MaxScanSize` high enough for the selected upload policy; otherwise large-file scans are rejected by the scanner.
+
+```env
+MALWARE_SCAN_ENABLED=true
+MALWARE_SCAN_HOST=127.0.0.1
+MALWARE_SCAN_PORT=3310
+MALWARE_SCAN_TIMEOUT_SECONDS=10
+MAX_INGESTION_FILE_BYTES=104857600
+```
+
+The default per-file limit is 100 MB. Bulk ingestion accepts up to 20 files and 500 MB total by default. Each file has its own validation and queue status; invalid/corrupted files are marked `skipped`, malware detections are `rejected`, and the remaining valid files continue processing. Configure `MAX_BULK_FILES` and `MAX_BULK_UPLOAD_BYTES` to change the batch limits.
+
+Queue dispatch uses a Blob-backed pending outbox, bounded send retries, periodic recovery, a dead-letter queue, and per-job/per-document Blob leases. Embeddings and Search indexing are sent in bounded batches. Azure Queue remains at-least-once; this design does not claim transport-level exactly-once delivery.
+
+The API rate limiter applies separate per-client limits to ingestion and chat. It is process-local; deployments with multiple API replicas should enforce shared rate limiting at an API gateway or with a shared Redis-backed limiter.
+
+## Chat and embedding model selection
+
+Chat model selection is controlled by environment variables; changing providers or model IDs does not require source-code changes:
+
+```env
+LLM_PROVIDER=anthropic
+LLM_MODEL=claude-haiku-5-5
+```
+
+For Claude, keep `LLM_PROVIDER=anthropic` and set `LLM_MODEL` to the Haiku, Sonnet, or Opus model ID enabled for the Anthropic account. For Gemini or OpenAI chat, set `LLM_PROVIDER=gemini` or `openai`, set `LLM_MODEL`, and configure the matching API key. Restart the API process after changing settings.
+
+The embedding model is currently Gemini and is configurable independently:
+
+```env
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+GEMINI_EMBEDDING_DIMENSIONS=768
+```
+
+Ingestion and query-time embeddings use the same settings. Changing the embedding model or vector dimensions requires recreating/updating the Search vector field and re-indexing all documents; do not mix vectors from different embedding spaces.
+
+## Microsoft Entra ID authentication and department access
+
+The application supports Microsoft Entra delegated authentication through separate API and Streamlit app registrations. FastAPI validates the JWT signature, issuer, audience, expiry and `access_as_user` scope. Entra app roles drive both the Streamlit navigation and server-side authorization:
+
+- `rag.admin`: upload and search across all departments.
+- `rag.department.it`, `rag.department.health`, `rag.department.hr`, `rag.department.finance`: upload, chat and catalogue access restricted to the assigned department.
+- `rag.employee`: chat-only access; every query searches all configured departments. Upload and Knowledge Base navigation are not available.
+
+Department authorization is enforced in the API and search scope, not only in the UI. The Streamlit frontend uses MSAL authorization-code flow with PKCE and a public client; no client secret is required.
+
+Both provisioning paths are included:
+- Terraform creates the Entra API/client registrations, delegated scope, app roles and optional user/group assignments.
+- ARM has an opt-in Azure CLI deployment script for the same registrations and role assignments. It requires a pre-authorized user-assigned managed identity with Microsoft Graph permissions.
+
+See [Microsoft Entra ID setup](docs/ENTRA_ID_SETUP.md) for role assignment, provisioning commands, environment settings and E2E validation steps. Entra deployment is optional; local token-based demo authentication remains available with `AUTH_MODE=local`.
+
+## Knowledge Base catalogue
+
+The Streamlit navigation includes a separate **Knowledge Base** page. It lists distinct active indexed documents with filename, department, Blob last-modified/upload timestamp, file size, chunk count, version, and status. The authenticated `GET /api/documents` endpoint enforces department-level read access. The frontend uses `RAG_API_TOKEN`, which must match the backend's `LOCAL_DEMO_TOKEN` when local demo authentication is enabled.
+
+## Portfolio E2E resource cleanup
+
+Use `infra/scripts/run-e2e-and-cleanup.ps1` only with a dedicated test resource group named `rg-rag-e2e-<suffix>` and tagged `portfolio-project=azure-multidept-rag` and `portfolio-test=true`. The script requires an explicit test command. Add `-DeleteResourceGroup` to delete the verified group in a `finally` block even when the test command fails. Use `-DryRun` first. Deletion is irreversible; never apply the marker tags to a shared resource group. See `docs/E2E_RESOURCE_LIFECYCLE.md`.
 
 ## Azure infrastructure exports
 
@@ -396,16 +489,17 @@ Run Python compilation and automated tests:
 
 ```bash
 python -m compileall -q backend tests
-python -m pytest -q
+python -m pytest --cov=backend --cov-report=term-missing -q
 ```
 
-GitHub Actions runs dependency installation, Python compilation, and pytest on feature branch pushes and pull requests targeting `main`. Cloud integration tests require configured Azure and model-provider resources; provider calls are mocked in the automated test suite where applicable.
+GitHub Actions runs dependency installation, Python compilation, Ruff checks for critical error classes, Bandit security analysis, and pytest with a coverage report on feature branch pushes and pull requests targeting `main`. Cloud integration tests require configured Azure and model-provider resources; the CI suite does not claim live cloud validation.
 
 ## Known limitations
 
 - Extraction confidence values are deterministic heuristics, not calibrated probabilities.
 - DOCX page numbering is represented as one logical page.
 - SVG and malformed or unsupported embedded media are skipped.
-- Queue delivery is at-least-once rather than exactly-once.
+- Queue delivery is at-least-once rather than exactly-once. Deterministic enqueue idempotency, the Blob-backed outbox, bounded retries, dead-letter handling, and per-document Blob leases reduce duplicate dispatch and concurrent processing, but do not turn Azure Queue Storage into an exactly-once transport.
+- The embedding provider is currently Gemini; the embedding model ID and vector dimensions are configurable, but switching embedding provider is not implemented. Any embedding model/dimension change requires a full knowledge-base re-index.
 - The exported Azure templates omit the Storage child resources listed in `infra/terraform/aztfexportSkippedResources.txt`.
-- Re-ingestion replacement is keyed by department and filename; it does not perform content-hash deduplication across different filenames.
+- Re-ingestion replacement is keyed by department and filename; identical content uploaded under different filenames remains a separate document.

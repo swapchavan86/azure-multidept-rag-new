@@ -1,6 +1,9 @@
-import os
-import requests
+"""Role-aware Streamlit navigation for Microsoft Entra identities."""
+from pathlib import Path
+
 import streamlit as st
+
+from frontend.auth import require_auth
 
 st.set_page_config(
     page_title="Enterprise Multi-Department RAG",
@@ -9,75 +12,23 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-API_BASE = os.getenv("RAG_API_URL", "http://127.0.0.1:8000").rstrip("/")
+identity = require_auth()
+roles = set(identity.get("roles", []))
+if not (identity.get("is_admin") or identity.get("is_employee") or identity.get("departments")):
+    st.error("Your Microsoft Entra account does not have an application role assigned.")
+    st.stop()
 
-st.markdown(
-    """
-    <style>
-    .block-container {max-width: 1300px; padding-top: 2.2rem; padding-bottom: 2.5rem;}
-    [data-testid="stAppViewContainer"] {background: #f6f8fc;}
-    [data-testid="stSidebar"] {background: #101b33;}
-    [data-testid="stSidebar"] * {color: #eef3ff;}
-    .hero {padding:2rem 2.1rem;border-radius:20px;color:white;background:linear-gradient(120deg,#14284b 0%,#2457a6 58%,#3979c9 100%);box-shadow:0 12px 30px rgba(25,55,100,.14);}
-    .hero h1 {font-size:2.1rem;margin:0 0 .5rem 0;color:white;}
-    .hero p {color:#e0eaff;margin:0;font-size:1.02rem;}
-    .feature {background:white;border:1px solid #e5eaf3;border-radius:16px;padding:1.3rem;height:100%;box-shadow:0 4px 16px rgba(25,45,80,.045);}
-    .feature h3 {margin-top:.2rem;}
-    .eyebrow {font-size:.72rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#71809a;}
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+if st.sidebar.button("Sign out"):
+    for key in list(st.session_state.keys()):
+        del st.session_state[key]
+    st.rerun()
 
-st.markdown(
-    """
-    <div class="hero">
-      <div class="eyebrow" style="color:#c6d9ff">Enterprise AI Platform</div>
-      <h1>Multi-Department Knowledge Assistant</h1>
-      <p>Ingest organizational documents, retrieve relevant evidence, and get grounded answers with traceable sources.</p>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-st.write("")
-left, right = st.columns(2, gap="large")
-with left:
-    st.markdown(
-        """
-        <div class="feature">
-          <div style="font-size:1.8rem">📄</div>
-          <div class="eyebrow">Content pipeline</div>
-          <h3>Document Ingestion</h3>
-          <p>Upload PDF, DOCX, TXT and supported image files. Select a department and chunking strategy before indexing.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-with right:
-    st.markdown(
-        """
-        <div class="feature">
-          <div style="font-size:1.8rem">💬</div>
-          <div class="eyebrow">Knowledge retrieval</div>
-          <h3>Enterprise Chat</h3>
-          <p>Ask questions across departments, inspect retrieved chunks, and verify answers against source documents.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-st.write("")
-st.markdown("### Platform components")
-st.caption("Azure AI Search · Azure Blob Storage · Gemini embeddings · Claude response generation")
-if st.button("Check backend connection", type="primary"):
-    try:
-        response = requests.get(API_BASE + "/docs", timeout=10)
-        if response.ok:
-            st.success(f"Backend is reachable at {API_BASE}.")
-        else:
-            st.warning(f"Backend responded with HTTP {response.status_code}.")
-    except requests.RequestException as exc:
-        st.error(f"Backend is not reachable: {exc}")
-
-st.divider()
-st.caption("Use the navigation menu in the sidebar to open Document Ingestion or Enterprise Chat.")
+root = Path(__file__).resolve().parent
+pages = [
+    st.Page(str(root / "home.py"), title="Home", icon="🏠", default=True),
+]
+if identity.get("is_admin") or identity.get("departments"):
+    pages.append(st.Page(str(root / "pages" / "1_Document_Ingestion.py"), title="Document Ingestion", icon="📄"))
+    pages.append(st.Page(str(root / "pages" / "3_Knowledge_Base.py"), title="Knowledge Base", icon="🗂️"))
+pages.append(st.Page(str(root / "pages" / "2_Enterprise_Chat.py"), title="Enterprise Chat", icon="💬"))
+st.navigation(pages).run()

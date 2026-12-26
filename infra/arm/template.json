@@ -10,6 +10,46 @@
     },
     "storageAccounts_stmultideptrag1486_name": {
       "type": "String"
+    },
+    "deployEntraApplications": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Create Entra API and Streamlit app registrations using a pre-authorized user-assigned managed identity."
+      }
+    },
+    "entraProvisioningIdentityResourceId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Resource ID of a user-assigned managed identity with Microsoft Graph Application.ReadWrite.All permission and admin consent."
+      }
+    },
+    "entraTenantId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Microsoft Entra tenant ID."
+      }
+    },
+    "entraApiDisplayName": {
+      "type": "string",
+      "defaultValue": "MultiDepartmentRag-API"
+    },
+    "entraClientDisplayName": {
+      "type": "string",
+      "defaultValue": "MultiDepartmentRag-Streamlit"
+    },
+    "entraRedirectUri": {
+      "type": "string",
+      "defaultValue": "http://localhost:8501"
+    },
+    "entraRoleAssignments": {
+      "type": "array",
+      "defaultValue": [],
+      "metadata": {
+        "description": "Optional app role assignments. Each item uses principalObjectId and roleValue; assign Entra security groups where possible."
+      }
     }
   },
   "resources": [
@@ -203,7 +243,88 @@
         "metadata": {}
       },
       "type": "Microsoft.Storage/storageAccounts/queueServices/queues"
+    },
+    {
+      "type": "Microsoft.Resources/deploymentScripts",
+      "apiVersion": "2023-08-01",
+      "name": "entra-app-registration-provisioning",
+      "condition": "[parameters('deployEntraApplications')]",
+      "location": "[resourceGroup().location]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[parameters('entraProvisioningIdentityResourceId')]": {}
+        }
+      },
+      "kind": "AzureCLI",
+      "properties": {
+        "azCliVersion": "2.67.0",
+        "scriptContent": "set -euo pipefail\n\nif [ -z \"${ENTRA_TENANT_ID}\" ]; then\n  echo \"ENTRA_TENANT_ID is required.\" >&2\n  exit 1\nfi\n\nAPI_APP_ID=\"$(az ad app list --display-name \"$API_NAME\" --query '[0].appId' -o tsv)\"\nif [ -z \"$API_APP_ID\" ] || [ \"$API_APP_ID\" = \"None\" ]; then\n  API_APP_ID=\"$(az ad app create --display-name \"$API_NAME\" --sign-in-audience AzureADMyOrg --query appId -o tsv)\"\nfi\nAPI_OBJECT_ID=\"$(az ad app show --id \"$API_APP_ID\" --query id -o tsv)\"\n\nSCOPE_ID=\"77777777-7777-4777-8777-777777777777\"\nADMIN_ROLE_ID=\"11111111-1111-4111-8111-111111111111\"\nEMPLOYEE_ROLE_ID=\"22222222-2222-4222-8222-222222222222\"\nIT_ROLE_ID=\"33333333-3333-4333-8333-333333333333\"\nHEALTH_ROLE_ID=\"44444444-4444-4444-8444-444444444444\"\nHR_ROLE_ID=\"55555555-5555-4555-8555-555555555555\"\nFINANCE_ROLE_ID=\"66666666-6666-4666-8666-666666666666\"\n\nAPI_BODY=\"$(cat <<EOF\n{\n  \"identifierUris\": [\"api://$API_APP_ID\"],\n  \"api\": {\n    \"requestedAccessTokenVersion\": 2,\n    \"oauth2PermissionScopes\": [{\n      \"adminConsentDescription\": \"Allow the application to access the Multi-Department RAG API as the signed-in user.\",\n      \"adminConsentDisplayName\": \"Access Multi-Department RAG API\",\n      \"id\": \"$SCOPE_ID\",\n      \"isEnabled\": true,\n      \"type\": \"User\",\n      \"userConsentDescription\": \"Allow this application to access the Multi-Department RAG API on your behalf.\",\n      \"userConsentDisplayName\": \"Access Multi-Department RAG API\",\n      \"value\": \"access_as_user\"\n    }]\n  },\n  \"appRoles\": [\n    {\"allowedMemberTypes\":[\"User\"],\"description\":\"Administrator: upload and search across all departments.\",\"displayName\":\"RAG Administrator\",\"id\":\"$ADMIN_ROLE_ID\",\"isEnabled\":true,\"value\":\"rag.admin\"},\n    {\"allowedMemberTypes\":[\"User\"],\"description\":\"Employee: chat across all departments; no document upload.\",\"displayName\":\"RAG Employee\",\"id\":\"$EMPLOYEE_ROLE_ID\",\"isEnabled\":true,\"value\":\"rag.employee\"},\n    {\"allowedMemberTypes\":[\"User\"],\"description\":\"Upload and search IT department documents.\",\"displayName\":\"RAG IT Department\",\"id\":\"$IT_ROLE_ID\",\"isEnabled\":true,\"value\":\"rag.department.it\"},\n    {\"allowedMemberTypes\":[\"User\"],\"description\":\"Upload and search Health department documents.\",\"displayName\":\"RAG Health Department\",\"id\":\"$HEALTH_ROLE_ID\",\"isEnabled\":true,\"value\":\"rag.department.health\"},\n    {\"allowedMemberTypes\":[\"User\"],\"description\":\"Upload and search HR department documents.\",\"displayName\":\"RAG HR Department\",\"id\":\"$HR_ROLE_ID\",\"isEnabled\":true,\"value\":\"rag.department.hr\"},\n    {\"allowedMemberTypes\":[\"User\"],\"description\":\"Upload and search Finance department documents.\",\"displayName\":\"RAG Finance Department\",\"id\":\"$FINANCE_ROLE_ID\",\"isEnabled\":true,\"value\":\"rag.department.finance\"}\n  ]\n}\nEOF\n)\"\naz rest --method PATCH --uri \"https://graph.microsoft.com/v1.0/applications/$API_OBJECT_ID\" --headers \"Content-Type=application/json\" --body \"$API_BODY\"\naz ad sp show --id \"$API_APP_ID\" >/dev/null 2>&1 || az ad sp create --id \"$API_APP_ID\" >/dev/null\nAPI_SP_ID=\"$(az ad sp show --id \"$API_APP_ID\" --query id -o tsv)\"\n\n\nif [ -n \"$ENTRA_ROLE_ASSIGNMENTS\" ] && [ \"$ENTRA_ROLE_ASSIGNMENTS\" != \"[]\" ]; then\n  for assignment in $(echo \"$ENTRA_ROLE_ASSIGNMENTS\" | jq -c '.[]'); do\n    PRINCIPAL_ID=\"$(echo \"$assignment\" | jq -r '.principalObjectId')\"\n    ROLE_VALUE=\"$(echo \"$assignment\" | jq -r '.roleValue')\"\n    case \"$ROLE_VALUE\" in\n      rag.admin) ROLE_ID=\"$ADMIN_ROLE_ID\" ;;\n      rag.employee) ROLE_ID=\"$EMPLOYEE_ROLE_ID\" ;;\n      rag.department.it) ROLE_ID=\"$IT_ROLE_ID\" ;;\n      rag.department.health) ROLE_ID=\"$HEALTH_ROLE_ID\" ;;\n      rag.department.hr) ROLE_ID=\"$HR_ROLE_ID\" ;;\n      rag.department.finance) ROLE_ID=\"$FINANCE_ROLE_ID\" ;;\n      *) echo \"Unsupported Entra app role: $ROLE_VALUE\" >&2; exit 1 ;;\n    esac\n    EXISTING=\"$(az rest --method GET --uri \"https://graph.microsoft.com/v1.0/servicePrincipals/$API_SP_ID/appRoleAssignedTo\" --query \"value[?principalId=='$PRINCIPAL_ID' && appRoleId=='$ROLE_ID'] | length(@)\" -o tsv)\"\n    if [ \"$EXISTING\" = \"0\" ]; then\n      ASSIGNMENT_BODY=\"$(cat <<EOF\n{\"principalId\":\"$PRINCIPAL_ID\",\"resourceId\":\"$API_SP_ID\",\"appRoleId\":\"$ROLE_ID\"}\nEOF\n)\"\n      az rest --method POST --uri \"https://graph.microsoft.com/v1.0/servicePrincipals/$API_SP_ID/appRoleAssignedTo\" --headers \"Content-Type=application/json\" --body \"$ASSIGNMENT_BODY\"\n    fi\n  done\nfi\n\nCLIENT_APP_ID=\"$(az ad app list --display-name \"$CLIENT_NAME\" --query '[0].appId' -o tsv)\"\nif [ -z \"$CLIENT_APP_ID\" ] || [ \"$CLIENT_APP_ID\" = \"None\" ]; then\n  CLIENT_APP_ID=\"$(az ad app create --display-name \"$CLIENT_NAME\" --sign-in-audience AzureADMyOrg --query appId -o tsv)\"\nfi\nCLIENT_OBJECT_ID=\"$(az ad app show --id \"$CLIENT_APP_ID\" --query id -o tsv)\"\nCLIENT_BODY=\"$(cat <<EOF\n{\n  \"isFallbackPublicClient\": true,\n  \"publicClient\": {\"redirectUris\":[\"$REDIRECT_URI\"]},\n  \"requiredResourceAccess\": [{\n    \"resourceAppId\": \"$API_APP_ID\",\n    \"resourceAccess\": [{\"id\":\"$SCOPE_ID\",\"type\":\"Scope\"}]\n  }]\n}\nEOF\n)\"\naz rest --method PATCH --uri \"https://graph.microsoft.com/v1.0/applications/$CLIENT_OBJECT_ID\" --headers \"Content-Type=application/json\" --body \"$CLIENT_BODY\"\naz ad sp show --id \"$CLIENT_APP_ID\" >/dev/null 2>&1 || az ad sp create --id \"$CLIENT_APP_ID\" >/dev/null\n\ncat > \"$AZ_SCRIPTS_OUTPUT_PATH\" <<EOF\n{\n  \"tenantId\": \"$ENTRA_TENANT_ID\",\n  \"apiClientId\": \"$API_APP_ID\",\n  \"apiAudience\": \"$API_APP_ID\",\n  \"apiIdentifierUri\": \"api://$API_APP_ID\",\n  \"apiScope\": \"api://$API_APP_ID/access_as_user\",\n  \"frontendClientId\": \"$CLIENT_APP_ID\",\n  \"issuer\": \"https://login.microsoftonline.com/$ENTRA_TENANT_ID/v2.0\",\n  \"jwksUrl\": \"https://login.microsoftonline.com/$ENTRA_TENANT_ID/discovery/v2.0/keys\",\n  \"roleIds\": {\n    \"rag.admin\":\"$ADMIN_ROLE_ID\",\n    \"rag.employee\":\"$EMPLOYEE_ROLE_ID\",\n    \"rag.department.it\":\"$IT_ROLE_ID\",\n    \"rag.department.health\":\"$HEALTH_ROLE_ID\",\n    \"rag.department.hr\":\"$HR_ROLE_ID\",\n    \"rag.department.finance\":\"$FINANCE_ROLE_ID\"\n  }\n}\nEOF\n",
+        "timeout": "PT30M",
+        "retentionInterval": "P1D",
+        "cleanupPreference": "OnSuccess",
+        "forceUpdateTag": "entra-app-roles-v1",
+        "environmentVariables": [
+          {
+            "name": "API_NAME",
+            "value": "[parameters('entraApiDisplayName')]"
+          },
+          {
+            "name": "CLIENT_NAME",
+            "value": "[parameters('entraClientDisplayName')]"
+          },
+          {
+            "name": "REDIRECT_URI",
+            "value": "[parameters('entraRedirectUri')]"
+          },
+          {
+            "name": "ENTRA_TENANT_ID",
+            "value": "[parameters('entraTenantId')]"
+          },
+          {
+            "name": "ENTRA_ROLE_ASSIGNMENTS",
+            "value": "[string(parameters('entraRoleAssignments'))]"
+          }
+        ]
+      }
     }
   ],
-  "variables": {}
+  "variables": {},
+  "outputs": {
+    "entraApiClientId": {
+      "condition": "[parameters('deployEntraApplications')]",
+      "type": "string",
+      "value": "[reference('entra-app-registration-provisioning').outputs.apiClientId]"
+    },
+    "entraFrontendClientId": {
+      "condition": "[parameters('deployEntraApplications')]",
+      "type": "string",
+      "value": "[reference('entra-app-registration-provisioning').outputs.frontendClientId]"
+    },
+    "entraApiAudience": {
+      "condition": "[parameters('deployEntraApplications')]",
+      "type": "string",
+      "value": "[reference('entra-app-registration-provisioning').outputs.apiAudience]"
+    },
+    "entraApiScope": {
+      "condition": "[parameters('deployEntraApplications')]",
+      "type": "string",
+      "value": "[reference('entra-app-registration-provisioning').outputs.apiScope]"
+    },
+    "entraIssuer": {
+      "condition": "[parameters('deployEntraApplications')]",
+      "type": "string",
+      "value": "[reference('entra-app-registration-provisioning').outputs.issuer]"
+    },
+    "entraJwksUrl": {
+      "condition": "[parameters('deployEntraApplications')]",
+      "type": "string",
+      "value": "[reference('entra-app-registration-provisioning').outputs.jwksUrl]"
+    },
+    "entraRoleIds": {
+      "condition": "[parameters('deployEntraApplications')]",
+      "type": "object",
+      "value": "[reference('entra-app-registration-provisioning').outputs.roleIds]"
+    }
+  }
 }

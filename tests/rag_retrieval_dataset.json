@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "description": "Deterministic labeled rankings for offline retrieval-metric smoke evaluation; IDs are synthetic fixture identifiers, not live Azure AI Search results.",
+  "k": 3,
+  "cases": [
+    {
+      "id": "hr-policy-ranking",
+      "retrieved_ids": [
+        "hr-remote-work-p1",
+        "it-security-p1",
+        "hr-remote-work-p2"
+      ],
+      "relevant_ids": [
+        "hr-remote-work-p1",
+        "hr-remote-work-p2"
+      ]
+    },
+    {
+      "id": "health-sop-ranking",
+      "retrieved_ids": [
+        "health-sop-p2",
+        "health-sop-p1",
+        "other-policy-p1"
+      ],
+      "relevant_ids": [
+        "health-sop-p1"
+      ]
+    },
+    {
+      "id": "finance-travel-ranking",
+      "retrieved_ids": [
+        "finance-travel-p1",
+        "hr-remote-work-p1",
+        "finance-travel-p2"
+      ],
+      "relevant_ids": [
+        "finance-travel-p1",
+        "finance-travel-p2"
+      ]
+    }
+  ]
+}

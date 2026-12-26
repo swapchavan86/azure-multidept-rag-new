@@ -7,6 +7,8 @@
 
 ## 1. Mission
 
+**Portfolio cost constraint (updated 2026-12-26):** Keep recurring Azure costs minimal. Retain Azure Queue Storage to avoid an additional broker namespace charge, reuse existing Storage and AI Search resources, keep optional email off by default, and delete the dedicated test resource group after each explicitly run live E2E cycle. No production deployment or automatic paid-resource provisioning.
+
 Upgrade the current multi-department RAG application into a reliability-focused enterprise AI reference implementation. Preserve existing working capabilities while improving security, correctness, resilience, measurable retrieval quality, operational visibility, reproducibility, and documentation.
 
 This is a portfolio/reference project. Do not deploy to production, provision paid Azure resources, or run destructive cloud operations. Cloud integration tests must be opt-in and mocked by default.
@@ -78,7 +80,7 @@ flowchart TB
   AUTH --> ING[Ingestion orchestration]
   AUTH --> CHAT[Chat orchestration]
   ING --> VAL[File signature and safety validation]
-  VAL --> Q[Azure Queue adapter]
+  VAL --> Q[Azure Queue Storage with Blob-backed outbox and recovery]
   Q --> W[Worker with retry and poison-message handling]
   W --> EXT[Extraction provider router]
   EXT --> CH[Structure-aware chunking]
@@ -284,31 +286,31 @@ flowchart TB
 ### Phase 8 — Data Governance and Lifecycle
 **Status:** [ ] Not started
 
-- [ ] 8.1 Document retention for active source, archive, pending upload, status records, and Search chunks.
-- [ ] 8.2 Add an administrative deletion service that removes source, eligible archives, and all associated Search chunks.
-- [ ] 8.3 Require explicit authorization for deletion and verify logical document identity.
-- [ ] 8.4 Add dry-run mode listing affected objects before deletion.
-- [ ] 8.5 Add configurable archive/job retention with safe defaults and tests.
-- [ ] 8.6 Define interaction between deletion, active jobs, and reconciliation.
-- [ ] 8.7 Audit upload, replace, archive, restore, and delete events without document content.
-- [ ] 8.8 Document limits of deletion from backups and third-party provider systems.
+- [x] 8.1 Document retention for active source, archive, pending upload, status records, and Search chunks.
+- [x] 8.2 Add an administrative deletion service that removes source, eligible archives, and all associated Search chunks.
+- [x] 8.3 Require explicit authorization for deletion and verify logical document identity.
+- [x] 8.4 Add dry-run mode listing affected objects before deletion.
+- [x] 8.5 Add configurable archive/job retention with safe defaults and tests.
+- [x] 8.6 Define interaction between deletion, active jobs, and reconciliation.
+- [x] 8.7 Audit upload, replace, archive, restore, and delete events without document content.
+- [x] 8.8 Document limits of deletion from backups and third-party provider systems.
 
 **Acceptance:** Deletion is authorized, explicit, auditable, and testable; deleted chunks are no longer retrievable; dry-run is available.
 
 ### Phase 9 — Documentation and Portfolio Evidence
 **Status:** [ ] Not started
 
-- [ ] 9.1 Update architecture diagrams to match implemented code.
-- [ ] 9.2 Add capability matrix: implemented, offline-tested, cloud-validated, not implemented.
-- [ ] 9.3 Add threat model and security-boundary diagram.
-- [ ] 9.4 Explain at-least-once semantics, idempotency, retries, lease loss, and reconciliation.
-- [ ] 9.5 Publish retrieval evaluation methodology and measured metrics.
-- [ ] 9.6 Publish test counts, coverage, CI checks, and reproducible commands.
-- [ ] 9.7 Add ADRs for department isolation, document identity/versioning, search strategy, and queue semantics.
-- [ ] 9.8 Refresh screenshots/demo only after UI and architecture stabilize.
-- [ ] 9.9 State limitations and avoid unsupported production-readiness/accuracy claims.
-- [ ] 9.10 Verify README paths, model identifiers, diagrams, and configuration examples against code.
-- [ ] 9.11 Add concise technical case study covering trade-offs, failure handling, and measured outcomes.
+- [x] 9.1 Update architecture diagrams to match implemented code.
+- [x] 9.2 Add capability matrix: implemented, offline-tested, cloud-validated, not implemented.
+- [x] 9.3 Add threat model and security-boundary diagram.
+- [x] 9.4 Explain at-least-once semantics, idempotency, retries, lease loss, and reconciliation.
+- [x] 9.5 Publish retrieval evaluation methodology and measured metrics.
+- [x] 9.6 Publish test counts, coverage, CI checks, and reproducible commands.
+- [x] 9.7 Add ADRs for department isolation, document identity/versioning, search strategy, and queue semantics.
+- [x] 9.8 Refresh screenshots/demo only after UI and architecture stabilize.
+- [x] 9.9 State limitations and avoid unsupported production-readiness/accuracy claims.
+- [x] 9.10 Verify README paths, model identifiers, diagrams, and configuration examples against code.
+- [x] 9.11 Add concise technical case study covering trade-offs, failure handling, and measured outcomes.
 
 **Acceptance:** Reviewer can understand, run, test, and inspect the project; README claims have code/test evidence; no secrets or confidential documents are present.
 
@@ -360,3 +362,85 @@ A phase can be marked complete only when applicable items below are satisfied:
 | 2026-12-26 | Baseline | Added source-review findings and phased execution plan | GitHub source inspection; runtime tests not executed in this review | [x] |
 
 **Baseline limitation:** The repository was inspected through GitHub source files. Runtime tests, live Azure behavior, and provider model availability were not independently executed. The coding agent must validate locally and revise findings where implementation evidence differs.
+
+
+## 9. Portfolio Cost Guardrails and Next Workstream (2026-12-26)
+
+This is a portfolio project, not a production deployment. All implementation and validation must minimize recurring Azure spend.
+
+### Cost and lifecycle decisions
+- Retain Azure Queue Storage as the default broker for this portfolio. Its current Blob-backed outbox/recovery, deterministic job IDs, bounded retries, dead-letter handling, and idempotent worker processing meet the current workload without adding a separate Service Bus namespace. Service Bus Basic lacks broker-side duplicate detection; Standard adds a recurring base charge. Revisit Service Bus Standard only if topics, sessions, transactions, or broker-side duplicate detection become necessary.
+- Keep source documents and job payloads in Blob Storage; messages contain metadata and a Blob reference only.
+- Reuse the existing Azure Storage account and Azure AI Search resource. Do not add Redis, Cosmos DB, SignalR, Application Insights workspace, or other always-on paid resources solely for this portfolio feature.
+- Use the existing status API with bounded polling for the UI. Do not add SignalR or a new database for status tracking.
+- Email notifications are optional and disabled by default. Prefer a provider-neutral SMTP-compatible configuration; do not provision a continuously running email resource.
+- Cloud integration tests are opt-in. A test resource group must use a dedicated name prefix/tag and must be deleted automatically by the E2E-and-cleanup script after the test run, whether tests pass or fail. Never target a shared or production resource group. The cleanup script must require the exact resource-group name and verify its portfolio test marker before deletion.
+- No implementation step may deploy Azure resources automatically. The user runs live E2E tests and cleanup explicitly.
+
+### New approved workstreams
+
+#### Phase 10 — Cost-conscious queue reliability
+**Status:** [~] Cost decision complete; additional queue failure-injection tests remain pending.
+
+- [x] 10.1 Keep Azure Queue Storage as the default broker. Existing Blob-backed outbox/recovery, deterministic job IDs, bounded retries, DLQ, lease renewal, and idempotent processing already cover the portfolio workload.
+- [x] 10.2 Record the Service Bus trade-off: Basic lacks broker-side duplicate detection; Standard adds a recurring namespace base charge. Neither is required for the current portfolio use case.
+- [ ] 10.3 Introduce a broker abstraction only if a second broker is genuinely needed; do not add abstraction/framework complexity speculatively.
+- [ ] 10.4 Add further failure-injection tests for send acknowledgement ambiguity, worker crash between indexing and message settlement, and DLQ recovery.
+- [ ] 10.5 Keep queue payloads metadata-only and store source bytes in Blob Storage.
+- [x] 10.6 Keep normal CI fully mocked and resource-free.
+- [ ] 10.7 Add a Service Bus Standard adapter only as an explicit future upgrade if sessions, topics, transactions, or broker-side duplicate detection become required.
+- [x] 10.8 Add a PowerShell E2E runner that executes an explicit user-supplied test command and deletes only the explicitly named, correctly tagged portfolio test resource group in a finally block. It is opt-in and does not provision resources.
+
+**Acceptance:** Offline CI provisions nothing; queue idempotency/recovery tests pass; E2E cleanup is guarded and cannot target an unmarked resource group.
+
+#### Phase 11 — Environment-driven model configuration
+**Status:** [x] Verified complete (CI green; live provider credentials/model availability remain user-validated)
+- [x] 11.1 Move chat LLM provider and model IDs to environment settings; no model ID remains hardcoded in orchestration code.
+- [x] 11.2 Support Anthropic, Gemini, and OpenAI chat providers through a common response interface.
+- [x] 11.3 Set Claude Haiku as the default chat model; allow Sonnet or Opus by changing LLM_MODEL only, with LLM_PROVIDER=anthropic.
+- [x] 11.4 Allow Gemini and OpenAI chat models by changing LLM_PROVIDER and LLM_MODEL; validate the required provider key at startup.
+- [x] 11.5 Move the Gemini embedding model ID and output dimensions to environment settings; allow model changes without source edits.
+- [x] 11.6 Ensure ingestion and query embeddings use exactly the same provider/model/dimensions. Changing embedding model or dimensions requires rebuilding/re-indexing the vector index; document this migration constraint.
+- [x] 11.7 Make extraction/vision provider model IDs configurable through environment variables as well.
+- [x] 11.8 Add provider adapter tests with mocked SDK clients and configuration validation tests.
+- [x] 11.9 Document example .env switches for Claude Haiku/Sonnet/Opus, Gemini, and OpenAI.
+
+**Acceptance:** Model/provider changes require only environment configuration and process restart; all adapters pass mocked contract tests; no secret or model ID is embedded in business logic.
+
+#### Phase 12 — Knowledge Base document catalogue
+**Status:** [x] Verified complete (mocked API/catalogue tests and route registration pass)
+- [x] 12.1 Add an authenticated GET /api/documents endpoint listing distinct active indexed documents.
+- [x] 12.2 Return filename, department, upload/last-modified timestamp, file size in bytes and human-readable size, document version, and active/indexed status.
+- [x] 12.3 Resolve upload date and size from the active Blob properties; exclude archive and pending blobs.
+- [x] 12.4 Enforce the caller's department-read authorization for every returned document.
+- [x] 12.5 Add a separate Streamlit Knowledge Base page/menu item with department filter, refresh, document count, filename, upload date, size, and status.
+- [x] 12.6 Show empty, loading, authorization, and backend-error states clearly.
+- [x] 12.7 Add mocked API and UI helper tests for deduplication, missing Blob metadata, filtering, and authorization.
+
+**Acceptance:** The catalogue shows only active indexed documents and displays filename, department, Blob last-modified/upload timestamp, and size; access is department-scoped.
+
+#### Phase 13 — Cost-safe validation and documentation
+- [ ] 13.1 Keep normal CI fully offline and resource-free.
+- [ ] 13.2 Add an explicit live E2E checklist for queue, bulk upload, model switching, document catalogue, and teardown.
+- [ ] 13.3 Update architecture diagrams, .env.example, ARM/Terraform, and README only after each feature is implemented and CI is green.
+- [ ] 13.4 Record which checks are automated offline and which require the user's live Azure credentials/resources.
+- [ ] 13.5 Verify that all created test resources are removed by the cleanup workflow; do not claim live Azure validation from mocked CI.
+
+**Acceptance:** README describes only implemented and verified behavior; all paid-resource tests remain user-triggered and cleanup-protected.
+
+### Model configuration contract (target)
+    LLM_PROVIDER=anthropic
+    LLM_MODEL=claude-haiku-5-5
+    GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+    GEMINI_EMBEDDING_DIMENSIONS=768
+
+For Claude model changes, set LLM_PROVIDER=anthropic and change LLM_MODEL to the model identifier enabled for the user's Anthropic account (Haiku, Sonnet, or Opus). For Gemini/OpenAI chat, change provider and model together. Provider API keys remain separate environment secrets. Model changes take effect after restarting the API/worker processes.
+
+Changing the embedding model or vector dimensions is not a simple chat-model switch: the Search index dimensions and all stored document vectors must match. The supported change procedure must therefore rebuild/re-index the knowledge base rather than mixing vectors from different embedding spaces.
+
+
+### Verified implementation notes (2026-12-26)
+- Phase 11: Chat orchestration uses the configured Anthropic, Gemini, or OpenAI provider and model. Gemini embedding model and output dimensions are environment-driven and are shared by ingestion and query-time embedding. Search vector schema dimensions are read from the same setting. Provider adapters and embedding configuration are covered by mocked tests.
+- Phase 12: The authenticated document catalogue returns distinct active indexed documents and reads upload/last-modified timestamp and byte size from the corresponding active Blob. Streamlit has a dedicated Knowledge Base page and uses the shared bearer-token helper for API calls.
+- The E2E cleanup runner is guarded by the resource-group naming prefix and two required tags. It is opt-in via -DeleteResourceGroup and revalidates the marker in the finally block. It does not provision resources.
+- Current CI verification for the catalogue/model changes: 136 passed, 4 warnings; compileall, Ruff, and Bandit succeeded. Azure provider calls and browser-level UI behavior still require the user's live test environment.

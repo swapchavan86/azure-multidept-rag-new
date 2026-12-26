@@ -34,7 +34,7 @@ def create_or_update_index():
             name="content_vector",
             type=SearchFieldDataType.Collection(SearchFieldDataType.Single),
             searchable=True,
-            vector_search_dimensions=768,
+            vector_search_dimensions=settings.GEMINI_EMBEDDING_DIMENSIONS,
             vector_search_profile_name="hnsw-profile"
         ),
         SimpleField(name="department", type=SearchFieldDataType.String, filterable=True, facetable=True),

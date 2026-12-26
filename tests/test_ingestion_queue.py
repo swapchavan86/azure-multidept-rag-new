@@ -2,6 +2,9 @@ import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import pytest
+from azure.core.exceptions import ResourceExistsError
+
 from backend.ingestion.queueing import IngestionQueue
 
 
@@ -19,6 +22,8 @@ class FakeBlob:
         self.name = name
 
     def upload_blob(self, data, overwrite=False):
+        if self.name in self.service.store and not overwrite:
+            raise ResourceExistsError("Blob already exists")
         self.service.store[self.name] = (
             data.encode("utf-8") if isinstance(data, str) else data
         )
@@ -59,8 +64,12 @@ class FakeBlobService:
 class FakeQueue:
     def __init__(self):
         self.messages = []
+        self.failures_remaining = 0
 
     def send_message(self, message):
+        if self.failures_remaining:
+            self.failures_remaining -= 1
+            raise RuntimeError("temporary queue outage")
         self.messages.append(message)
 
 
@@ -79,11 +88,57 @@ def test_enqueue_persists_pending_file_status_and_queue_message():
     result = dispatcher.enqueue(b"file-content", "policy.pdf", "IT", "recursive")
 
     assert result["status"] == "queued"
+    assert result["idempotent_replay"] is False
     payload = json.loads(dispatcher.queue.messages[0])
     assert payload["job_id"] == result["job_id"]
     assert payload["filename"] == "policy.pdf"
+    assert payload["content_hash"]
+    assert payload["idempotency_key"]
     assert blobs.store[payload["blob_name"]] == b"file-content"
     assert dispatcher.get_status(result["job_id"])["status"] == "queued"
+
+
+def test_identical_upload_reuses_job_and_dispatches_only_once():
+    blobs = FakeBlobService()
+    dispatcher = _dispatcher(blobs)
+
+    first = dispatcher.enqueue(b"same-content", "policy.pdf", "IT", "recursive")
+    replay = dispatcher.enqueue(b"same-content", "policy.pdf", "IT", "recursive")
+
+    assert replay["job_id"] == first["job_id"]
+    assert replay["idempotent_replay"] is True
+    assert replay["status"] == "queued"
+    assert len(dispatcher.queue.messages) == 1
+
+
+def test_changed_content_creates_a_distinct_job():
+    dispatcher = _dispatcher()
+
+    first = dispatcher.enqueue(b"version-one", "policy.pdf", "IT", "recursive")
+    second = dispatcher.enqueue(b"version-two", "policy.pdf", "IT", "recursive")
+
+    assert first["job_id"] != second["job_id"]
+    assert len(dispatcher.queue.messages) == 2
+
+
+def test_same_content_in_another_department_is_a_distinct_job():
+    dispatcher = _dispatcher()
+
+    first = dispatcher.enqueue(b"same-content", "policy.pdf", "IT", "recursive")
+    second = dispatcher.enqueue(b"same-content", "policy.pdf", "HR", "recursive")
+
+    assert first["job_id"] != second["job_id"]
+    assert len(dispatcher.queue.messages) == 2
+
+
+def test_same_content_with_different_chunk_strategy_is_a_distinct_job():
+    dispatcher = _dispatcher()
+
+    first = dispatcher.enqueue(b"same-content", "policy.pdf", "IT", "recursive")
+    second = dispatcher.enqueue(b"same-content", "policy.pdf", "IT", "fixed")
+
+    assert first["job_id"] != second["job_id"]
+    assert len(dispatcher.queue.messages) == 2
 
 
 def test_invalid_job_id_returns_not_found_without_blob_lookup():
@@ -112,3 +167,32 @@ def test_cleanup_removes_only_expired_terminal_status_blobs():
     assert "ingestion-status/old-failed.json" not in blobs.store
     assert "ingestion-status/old-processing.json" in blobs.store
     assert "ingestion-status/recent-completed.json" in blobs.store
+
+
+
+def test_queue_dispatch_retries_transient_send_failures():
+    dispatcher = _dispatcher()
+    dispatcher.queue.failures_remaining = 1
+
+    result = dispatcher.enqueue(b"retry-content", "policy.pdf", "IT", "recursive")
+
+    assert result["dispatch_state"] == "sent"
+    assert len(dispatcher.queue.messages) == 1
+    status = dispatcher.get_status(result["job_id"])
+    assert status["dispatch_state"] == "sent"
+    assert status["dispatch_attempts"] == 2
+
+
+def test_pending_outbox_dispatch_is_recovered_by_worker_poll():
+    dispatcher = _dispatcher()
+    dispatcher.queue.failures_remaining = 3
+
+    result = dispatcher.enqueue(b"recover-content", "policy.pdf", "IT", "recursive")
+    assert result["dispatch_state"] == "pending"
+    assert dispatcher.queue.messages == []
+
+    recovered = dispatcher.recover_pending_dispatches(max_items=10)
+
+    assert recovered == 1
+    assert len(dispatcher.queue.messages) == 1
+    assert dispatcher.get_status(result["job_id"])["dispatch_state"] == "sent"

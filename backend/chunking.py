@@ -9,45 +9,70 @@ def apply_metadata_header(text: str, dept: str, filename: str, page: int) -> str
 
 
 def chunk_fixed(text: str, size: int = 500, overlap: int = 50) -> List[str]:
+    if size <= 0 or overlap < 0 or overlap >= size:
+        raise ValueError("size must be positive and overlap must be between 0 and size - 1.")
     chunks = []
     start = 0
     while start < len(text):
         end = start + size
         chunks.append(text[start:end])
-        start += size - overlap
+        if end >= len(text):
+            break
+        start = end - overlap
     return [c for c in chunks if c.strip()]
 
 
 def chunk_recursive(text: str, max_chars: int = 600, overlap: int = 80) -> List[str]:
-    paragraphs = text.split("\n\n")
-    chunks = []
-    current_chunk = ""
+    """Split near natural boundaries, enforce a maximum size, and retain overlap.
 
-    for para in paragraphs:
-        para = para.strip()
-        if not para:
-            continue
-        if len(current_chunk) + len(para) <= max_chars:
-            current_chunk = f"{current_chunk}\n\n{para}".strip()
-        else:
-            if current_chunk:
-                chunks.append(current_chunk)
-            if len(para) > max_chars:
-                sentences = re.split(r'(?<=[.!?])\s+', para)
-                sub_chunk = ""
-                for sent in sentences:
-                    if len(sub_chunk) + len(sent) <= max_chars:
-                        sub_chunk = f"{sub_chunk} {sent}".strip()
-                    else:
-                        if sub_chunk:
-                            chunks.append(sub_chunk)
-                        sub_chunk = sent
-                if sub_chunk:
-                    current_chunk = sub_chunk
+    Paragraph and sentence boundaries are preferred. A hard character boundary
+    handles long unbroken text so that no content is silently dropped.
+    """
+    if max_chars <= 0:
+        raise ValueError("max_chars must be greater than zero.")
+    if overlap < 0 or overlap >= max_chars:
+        raise ValueError("overlap must be between zero and max_chars - 1.")
+    if not text or not text.strip():
+        return []
+
+    chunks = []
+    start = 0
+    text_length = len(text)
+    while start < text_length:
+        hard_end = min(start + max_chars, text_length)
+        end = hard_end
+        if hard_end < text_length:
+            minimum_end = start + max(1, int(max_chars * 0.6))
+            candidates = [
+                text.rfind(separator, minimum_end, hard_end)
+                for separator in ("\n\n", "\n", ". ", "! ", "? ", " ")
+            ]
+            boundary = max(candidates)
+            if boundary >= minimum_end:
+                separator = text[boundary:boundary + 2]
+                end = boundary + (2 if separator in (". ", "! ", "? ", "\n\n") else 1)
+
+        chunk = text[start:end].strip()
+        if chunk:
+            chunks.append(chunk)
+        if end >= text_length:
+            break
+
+        next_start = max(start + 1, end - overlap)
+        if next_start < end:
+            # Keep token boundaries intact when the overlap target lands inside a word.
+            previous_whitespace = max(
+                text.rfind(" ", start + 1, next_start + 1),
+                text.rfind("\\n", start + 1, next_start + 1),
+                text.rfind("\\t", start + 1, next_start + 1),
+            )
+            if previous_whitespace > start:
+                next_start = previous_whitespace + 1
             else:
-                current_chunk = para
-    if current_chunk:
-        chunks.append(current_chunk)
+                while next_start < end and text[next_start].isspace():
+                    next_start += 1
+        start = next_start
+
     return chunks
 
 

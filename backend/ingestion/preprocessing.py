@@ -75,8 +75,8 @@ def validate_upload(file_bytes: bytes, filename: str) -> str:
 
     signatures = {
         ".pdf": file_bytes.startswith(b"%PDF-"),
-        ".png": file_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
-        ".jpg": file_bytes.startswith(b"\\xff\\xd8\\xff"),
+        ".png": file_bytes.startswith(b"\x89PNG\r\n\x1a\n"),
+        ".jpg": file_bytes.startswith(b"\xff\xd8\xff"),
         ".jpeg": file_bytes.startswith(b"\\xff\\xd8\\xff"),
         ".webp": (
             len(file_bytes) >= 12
@@ -87,7 +87,7 @@ def validate_upload(file_bytes: bytes, filename: str) -> str:
     if ext == ".docx":
         _validate_docx_package(file_bytes)
     elif ext == ".txt":
-        if b"\\x00" in file_bytes:
+        if b"\x00" in file_bytes:
             raise ValueError("Text file contains binary data.")
         try:
             file_bytes.decode("utf-8-sig")

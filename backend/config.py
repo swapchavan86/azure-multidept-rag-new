@@ -55,6 +55,13 @@ class Settings(BaseSettings):
     MALWARE_SCAN_HOST: str = "127.0.0.1"
     MALWARE_SCAN_PORT: int = Field(default=3310, ge=1, le=65535)
     MALWARE_SCAN_TIMEOUT_SECONDS: float = Field(default=10.0, ge=1.0, le=120.0)
+    SMTP_HOST: str | None = None
+    SMTP_PORT: int = Field(default=587, ge=1, le=65535)
+    SMTP_USERNAME: str | None = None
+    SMTP_PASSWORD: str | None = None
+    SMTP_FROM: str | None = None
+    NOTIFICATION_EMAIL_TO: str | None = None
+    SMTP_USE_TLS: bool = True
 
     @model_validator(mode="after")
     def validate_queue_timing(self):

@@ -1,6 +1,6 @@
 import logging
 import time
-from backend.ingestion.preprocessing import prepare_pages
+from backend.ingestion.preprocessing import prepare_pages, DocumentValidationError
 from backend.ingestion.schemas import ExtractedDocument
 from backend.ingestion.providers.native import NativeDocumentParser
 from backend.ingestion.factory import ParserFactory
@@ -104,7 +104,7 @@ class FallbackRouter:
         if errors:
             best.warnings.extend(errors)
         if not any(page.text or page.tables for page in best.pages):
-            raise ValueError("No extraction provider returned usable text. " + "; ".join(errors))
+            raise DocumentValidationError("No extraction provider returned usable text. " + "; ".join(errors))
         if any(not page.text and not page.tables for page in best.pages):
             best.warnings.append("One or more pages could not be extracted.")
         best.confidence = document_confidence(best.pages)

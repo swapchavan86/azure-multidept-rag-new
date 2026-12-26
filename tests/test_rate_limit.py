@@ -29,3 +29,12 @@ def test_rate_limits_are_isolated_by_client_key():
 def test_invalid_rate_limit_configuration_is_rejected(maximum, window):
     with pytest.raises(ValueError):
         InMemoryRateLimiter(maximum, window)
+
+
+
+def test_rate_limiter_bounds_client_key_cardinality():
+    limiter = InMemoryRateLimiter(max_requests=1, window_seconds=10, max_keys=2)
+    assert limiter.allow("a", now=1.0)[0]
+    assert limiter.allow("b", now=1.0)[0]
+    assert limiter.allow("c", now=2.0)[0] is False
+    assert limiter.allow("c", now=12.0)[0] is True

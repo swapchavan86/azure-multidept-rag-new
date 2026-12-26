@@ -64,8 +64,12 @@ class FakeBlobService:
 class FakeQueue:
     def __init__(self):
         self.messages = []
+        self.failures_remaining = 0
 
     def send_message(self, message):
+        if self.failures_remaining:
+            self.failures_remaining -= 1
+            raise RuntimeError("temporary queue outage")
         self.messages.append(message)
 
 
@@ -163,3 +167,32 @@ def test_cleanup_removes_only_expired_terminal_status_blobs():
     assert "ingestion-status/old-failed.json" not in blobs.store
     assert "ingestion-status/old-processing.json" in blobs.store
     assert "ingestion-status/recent-completed.json" in blobs.store
+
+
+
+def test_queue_dispatch_retries_transient_send_failures():
+    dispatcher = _dispatcher()
+    dispatcher.queue.failures_remaining = 1
+
+    result = dispatcher.enqueue(b"retry-content", "policy.pdf", "IT", "recursive")
+
+    assert result["dispatch_state"] == "sent"
+    assert len(dispatcher.queue.messages) == 1
+    status = dispatcher.get_status(result["job_id"])
+    assert status["dispatch_state"] == "sent"
+    assert status["dispatch_attempts"] == 2
+
+
+def test_pending_outbox_dispatch_is_recovered_by_worker_poll():
+    dispatcher = _dispatcher()
+    dispatcher.queue.failures_remaining = 3
+
+    result = dispatcher.enqueue(b"recover-content", "policy.pdf", "IT", "recursive")
+    assert result["dispatch_state"] == "pending"
+    assert dispatcher.queue.messages == []
+
+    recovered = dispatcher.recover_pending_dispatches(max_items=10)
+
+    assert recovered == 1
+    assert len(dispatcher.queue.messages) == 1
+    assert dispatcher.get_status(result["job_id"])["dispatch_state"] == "sent"

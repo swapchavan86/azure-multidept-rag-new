@@ -160,10 +160,12 @@ if submitted:
                                 st.json(result)
                                 completed = True
                                 break
-                            if state == "failed":
-                                st.error(
-                                    f"Ingestion failed: {latest.get('error', 'Unknown worker error')}"
-                                )
+                            if state in {"failed", "skipped", "rejected"}:
+                                message = latest.get("message") or latest.get("error") or "Document was not indexed."
+                                if state == "skipped":
+                                    st.warning(f"Skipped {uploaded_file.name}: {message}")
+                                else:
+                                    st.error(f"Rejected/failed {uploaded_file.name}: {message}")
                                 completed = True
                                 break
 

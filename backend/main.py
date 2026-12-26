@@ -23,7 +23,8 @@ from backend.azure_search import create_or_update_index
 from backend.rag_engine import classify_query_intent, execute_hybrid_search, generate_grounded_response
 from backend.ingestion.router import FallbackRouter
 from backend.ingestion.service import DocumentIngestionService
-from backend.ingestion.preprocessing import validate_upload, MAX_FILE_BYTES
+from backend.ingestion.preprocessing import validate_upload, MAX_FILE_BYTES, DocumentValidationError
+from backend.ingestion.malware import scan_content, MalwareDetected, MalwareScanUnavailable
 from backend.ingestion.queueing import IngestionQueue
 from backend.ingestion.logging_config import configure_ingestion_logging
 
@@ -49,6 +50,14 @@ _rate_limiter = InMemoryRateLimiter(
     max_requests=settings.RATE_LIMIT_REQUESTS,
     window_seconds=settings.RATE_LIMIT_WINDOW_SECONDS,
 )
+_ingest_rate_limiter = InMemoryRateLimiter(
+    max_requests=settings.RATE_LIMIT_INGEST_REQUESTS,
+    window_seconds=settings.RATE_LIMIT_WINDOW_SECONDS,
+)
+_chat_rate_limiter = InMemoryRateLimiter(
+    max_requests=settings.RATE_LIMIT_CHAT_REQUESTS,
+    window_seconds=settings.RATE_LIMIT_WINDOW_SECONDS,
+)
 
 
 @app.exception_handler(Exception)
@@ -72,7 +81,12 @@ async def api_security_middleware(request: Request, call_next):
     started = time.perf_counter()
     if request.url.path.startswith("/api/"):
         client_ip = request.client.host if request.client else "unknown"
-        allowed, retry_after = _rate_limiter.allow(client_ip)
+        limiter = (
+            _ingest_rate_limiter if request.url.path.startswith("/api/ingest")
+            else _chat_rate_limiter if request.url.path == "/api/chat"
+            else _rate_limiter
+        )
+        allowed, retry_after = limiter.allow(f"{client_ip}:{request.url.path}")
         if not allowed:
             response = JSONResponse(
                 status_code=429,
@@ -149,6 +163,12 @@ async def ingest_document(
             raise HTTPException(status_code=413, detail="File exceeds the 25 MB ingestion limit.")
         filename = os.path.basename(file.filename or "upload")
         validate_upload(content, filename)
+        if queue_service:
+            scan_content(
+                content, enabled=settings.MALWARE_SCAN_ENABLED,
+                host=settings.MALWARE_SCAN_HOST, port=settings.MALWARE_SCAN_PORT,
+                timeout=settings.MALWARE_SCAN_TIMEOUT_SECONDS,
+            )
         if chunk_strategy not in {"recursive", "fixed", "heading"}:
             raise HTTPException(status_code=400, detail="Unsupported chunk strategy.")
         department = normalize_department(department)
@@ -168,6 +188,12 @@ async def ingest_document(
         return result
     except HTTPException:
         raise
+    except MalwareDetected as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except MalwareScanUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except DocumentValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception:

@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from backend.rate_limit import InMemoryRateLimiter
+from backend.notifications import notify_api_error, notify_ingestion
 from backend.observability import normalize_request_id
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
@@ -100,6 +101,12 @@ async def api_security_middleware(request: Request, call_next):
     else:
         response = await call_next(request)
 
+    if response.status_code in {429, 500}:
+        notify_api_error(
+            settings, status_code=response.status_code, path=request.url.path,
+            request_id=request_id,
+            detail="Rate limit exceeded" if response.status_code == 429 else "Unhandled API server error",
+        )
     response.headers["X-Request-ID"] = request_id
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Cache-Control", "no-store")
@@ -216,6 +223,8 @@ async def ingest_document(
 
         result = await run_in_threadpool(
             ingestion_service.ingest, content, filename, department, chunk_strategy)
+        notify_ingestion(settings, filename=filename, department=department,
+                         status="completed", detail=str(result))
         return result
     except HTTPException:
         raise
@@ -283,23 +292,35 @@ async def ingest_bulk_documents(
                     queue_service.enqueue, content, filename, department, chunk_strategy
                 )
                 results.append({**queued, "filename": filename})
+                notify_ingestion(settings, filename=filename, department=department,
+                                 status="queued", job_id=queued.get("job_id", ""))
             else:
                 result = await run_in_threadpool(
                     ingestion_service.ingest, content, filename, department, chunk_strategy
                 )
                 results.append({"filename": filename, "status": "completed", "result": result})
+                notify_ingestion(settings, filename=filename, department=department,
+                                 status="completed", detail=str(result))
         except MalwareDetected as exc:
             results.append({"filename": filename, "status": "rejected", "message": str(exc)})
+            notify_ingestion(settings, filename=filename, department=department,
+                             status="rejected", detail=str(exc))
         except MalwareScanUnavailable as exc:
             results.append({"filename": filename, "status": "failed", "message": str(exc)})
+            notify_ingestion(settings, filename=filename, department=department,
+                             status="failed", detail=f"Malware scanner unavailable: {exc}")
         except DocumentValidationError as exc:
             results.append({"filename": filename, "status": "skipped", "message": str(exc)})
+            notify_ingestion(settings, filename=filename, department=department,
+                             status="skipped", detail=str(exc))
         except ValueError as exc:
             results.append({"filename": filename, "status": "skipped", "message": str(exc)})
-        except Exception:
+        except Exception as exc:
             logger.exception("Bulk ingestion failed for %s", filename)
             results.append({"filename": filename, "status": "failed",
                             "message": "Ingestion failed; inspect backend logs."})
+            notify_ingestion(settings, filename=filename, department=department,
+                             status="failed", detail=f"{type(exc).__name__}: {exc}")
     return JSONResponse(
         status_code=202 if queue_service else 200,
         content={"status": "accepted" if queue_service else "completed", "jobs": results},

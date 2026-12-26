@@ -5,7 +5,7 @@ import secrets
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from backend.departments import normalize_department, validate_target_departments
+from backend.departments import DEPARTMENTS, normalize_department, validate_target_departments
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -84,7 +84,9 @@ def authorize_chat_scope(
         if not identity.is_admin and not identity.is_employee and requested not in identity.departments:
             raise PermissionError("The caller is not authorized for this department.")
         return [requested]
-    if identity.is_admin or identity.is_employee:
+    if identity.is_employee:
+        return list(DEPARTMENTS)
+    if identity.is_admin:
         return classified
     allowed = [department for department in classified if department in identity.departments]
     if not allowed:

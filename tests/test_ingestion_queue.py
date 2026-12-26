@@ -2,6 +2,9 @@ import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import pytest
+from azure.core.exceptions import ResourceExistsError
+
 from backend.ingestion.queueing import IngestionQueue
 
 
@@ -19,6 +22,8 @@ class FakeBlob:
         self.name = name
 
     def upload_blob(self, data, overwrite=False):
+        if self.name in self.service.store and not overwrite:
+            raise ResourceExistsError("Blob already exists")
         self.service.store[self.name] = (
             data.encode("utf-8") if isinstance(data, str) else data
         )
@@ -79,11 +84,47 @@ def test_enqueue_persists_pending_file_status_and_queue_message():
     result = dispatcher.enqueue(b"file-content", "policy.pdf", "IT", "recursive")
 
     assert result["status"] == "queued"
+    assert result["idempotent_replay"] is False
     payload = json.loads(dispatcher.queue.messages[0])
     assert payload["job_id"] == result["job_id"]
     assert payload["filename"] == "policy.pdf"
+    assert payload["content_hash"]
+    assert payload["idempotency_key"]
     assert blobs.store[payload["blob_name"]] == b"file-content"
     assert dispatcher.get_status(result["job_id"])["status"] == "queued"
+
+
+def test_identical_upload_reuses_job_and_dispatches_only_once():
+    blobs = FakeBlobService()
+    dispatcher = _dispatcher(blobs)
+
+    first = dispatcher.enqueue(b"same-content", "policy.pdf", "IT", "recursive")
+    replay = dispatcher.enqueue(b"same-content", "policy.pdf", "IT", "recursive")
+
+    assert replay["job_id"] == first["job_id"]
+    assert replay["idempotent_replay"] is True
+    assert replay["status"] == "queued"
+    assert len(dispatcher.queue.messages) == 1
+
+
+def test_changed_content_creates_a_distinct_job():
+    dispatcher = _dispatcher()
+
+    first = dispatcher.enqueue(b"version-one", "policy.pdf", "IT", "recursive")
+    second = dispatcher.enqueue(b"version-two", "policy.pdf", "IT", "recursive")
+
+    assert first["job_id"] != second["job_id"]
+    assert len(dispatcher.queue.messages) == 2
+
+
+def test_same_content_in_another_department_is_a_distinct_job():
+    dispatcher = _dispatcher()
+
+    first = dispatcher.enqueue(b"same-content", "policy.pdf", "IT", "recursive")
+    second = dispatcher.enqueue(b"same-content", "policy.pdf", "HR", "recursive")
+
+    assert first["job_id"] != second["job_id"]
+    assert len(dispatcher.queue.messages) == 2
 
 
 def test_invalid_job_id_returns_not_found_without_blob_lookup():

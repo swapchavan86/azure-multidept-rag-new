@@ -32,7 +32,7 @@ Example `infra/terraform/terraform.tfvars`:
 subscription_id          = "<azure-subscription-id>"
 tenant_id                = "<entra-tenant-id>"
 entra_api_identifier_uri = "api://<unique-tenant-app-uri>"
-entra_redirect_uris      = ["http://localhost:8501/oauth2callback"]
+entra_redirect_uris      = ["http://localhost:8501"]
 
 # Use Entra group object IDs. Replace the examples with real group object IDs.
 entra_role_assignments = [
@@ -108,7 +108,7 @@ ENTRA_TENANT_ID=<tenant-id>
 ENTRA_CLIENT_ID=<streamlit-public-client-app-id>
 ENTRA_API_CLIENT_ID=<api-app-client-id>
 ENTRA_API_SCOPE=<api-app-id-uri>/access_as_user
-ENTRA_REDIRECT_URI=http://localhost:8501/oauth2callback
+ENTRA_REDIRECT_URI=http://localhost:8501
 ```
 
 For Terraform, use the `entra_api_scope` output as `ENTRA_API_SCOPE`. For the ARM option, use the `entraApiScope` output. The API audience is the API app's client ID, not the frontend client ID. The frontend's `ENTRA_CLIENT_ID` is the Streamlit public client registration.

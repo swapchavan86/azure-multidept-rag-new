@@ -26,3 +26,6 @@ jobs:
       - run: ruff check backend tests --select E4,E7,E9
       - run: bandit -r backend -ll
       - run: pytest --cov=backend --cov-report=term-missing -q
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform -chdir=infra/terraform init -backend=false -input=false
+      - run: terraform -chdir=infra/terraform validate

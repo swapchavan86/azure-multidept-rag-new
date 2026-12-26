@@ -54,7 +54,8 @@ An enterprise document-ingestion and knowledge-retrieval application built with 
 
 ### Retrieval evaluation
 - Provides offline `Recall@K`, `Precision@K`, mean reciprocal rank (MRR), and binary-relevance `nDCG@K` metrics, plus aggregate evaluation across labeled retrieval cases.
-- Keeps evaluation deterministic and independent of paid Azure or model-provider calls; reported offline metrics are not live-service quality measurements.
+- Includes a labeled retrieval fixture and a CLI: `python -m backend.evaluation tests/rag_retrieval_dataset.json --k 3`.
+- Keeps evaluation deterministic and independent of paid Azure or model-provider calls; the fixture is a metric smoke test, not a live-service quality measurement.
 
 ### User interface
 - Streamlit landing page with backend connectivity check.

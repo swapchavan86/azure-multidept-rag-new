@@ -1,7 +1,10 @@
 """Deterministic offline retrieval metrics for RAG evaluation."""
 
+import argparse
 from collections.abc import Iterable, Sequence
+import json
 import math
+from pathlib import Path
 
 
 def _relevant_set(relevant_ids: Iterable[str]) -> set[str]:
@@ -77,3 +80,17 @@ def evaluate_retrieval(cases: Sequence[dict], k: int = 5) -> dict:
 def _validate_k(k: int) -> None:
     if not isinstance(k, int) or isinstance(k, bool) or k < 1:
         raise ValueError("k must be a positive integer.")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Evaluate labeled RAG retrieval rankings.")
+    parser.add_argument("dataset", type=Path, help="JSON file containing retrieval cases.")
+    parser.add_argument("--k", type=int, default=None, help="Override dataset k value.")
+    args = parser.parse_args()
+    dataset = json.loads(args.dataset.read_text(encoding="utf-8"))
+    result = evaluate_retrieval(dataset["cases"], k=args.k or dataset.get("k", 5))
+    print(json.dumps(result, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

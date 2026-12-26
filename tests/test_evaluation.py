@@ -51,3 +51,17 @@ def test_metrics_require_relevant_ids_and_non_empty_cases():
         recall_at_k(["a"], [], 5)
     with pytest.raises(ValueError):
         evaluate_retrieval([], 5)
+
+def test_retrieval_golden_dataset_produces_aggregate_metrics():
+    import json
+    from pathlib import Path
+
+    dataset_path = Path(__file__).with_name("rag_retrieval_dataset.json")
+    dataset = json.loads(dataset_path.read_text(encoding="utf-8"))
+    result = evaluate_retrieval(dataset["cases"], k=dataset["k"])
+
+    assert result["case_count"] == len(dataset["cases"])
+    assert 0 <= result["recall_at_k"] <= 1
+    assert 0 <= result["precision_at_k"] <= 1
+    assert 0 <= result["mrr"] <= 1
+    assert 0 <= result["ndcg_at_k"] <= 1

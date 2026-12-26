@@ -159,11 +159,25 @@ async def readiness():
 
 
 
+
+@app.get("/api/me")
+async def get_current_identity(identity: IdentityContext = Depends(get_identity)):
+    return {
+        "subject": identity.subject,
+        "roles": sorted(identity.roles),
+        "departments": sorted(identity.departments),
+        "is_admin": identity.is_admin,
+        "is_employee": identity.is_employee,
+    }
+
+
 @app.get("/api/documents")
 async def get_indexed_documents(
     department: str = "All",
     identity: IdentityContext = Depends(get_identity),
 ):
+    if identity.is_employee:
+        raise HTTPException(status_code=403, detail="Document catalogue access is not available to general employees.")
     try:
         requested_department = normalize_department(department, allow_all=True)
     except ValueError as exc:

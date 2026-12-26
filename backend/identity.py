@@ -132,6 +132,9 @@ async def get_identity(
             issuer=settings.AUTH_ISSUER,
             options={"require": ["exp", "iat", "sub"]},
         )
+        scopes = set((claims.get("scp") or "").split())
+        if "access_as_user" not in scopes:
+            raise HTTPException(status_code=403, detail="Token is missing the required API delegated scope.")
         return identity_from_claims(claims)
     except HTTPException:
         raise

@@ -75,7 +75,8 @@ def require_auth() -> dict:
         if not api_client_id:
             st.error("Set ENTRA_API_CLIENT_ID to the backend API app registration client ID.")
             st.stop()
-        scopes = [f"api://{api_client_id}/access_as_user"]
+        api_scope = os.getenv("ENTRA_API_SCOPE", f"api://{api_client_id}/access_as_user").strip()
+        scopes = [api_scope]
 
         if st.query_params.get("code"):
             flow = st.session_state.pop("entra_auth_flow", None)

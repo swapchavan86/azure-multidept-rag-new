@@ -140,6 +140,9 @@ class IngestionQueue:
                 return {
                     "status": existing["status"], "job_id": job_id,
                     "status_url": f"/api/ingest/status/{job_id}", "idempotent_replay": True,
+                    "result": existing.get("result"),
+                    "message": existing.get("message"),
+                    "error": existing.get("error"),
                 }
             elif existing.get("dispatch_state") == "sent":
                 return {

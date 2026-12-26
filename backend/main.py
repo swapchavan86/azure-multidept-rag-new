@@ -201,6 +201,105 @@ async def ingest_document(
         raise HTTPException(status_code=500, detail="Document ingestion failed. Check backend logs for the trace.")
 
 
+@app.post("/api/ingest/bulk")
+async def ingest_bulk_documents(
+    files: list[UploadFile] = File(...),
+    department: str = Form(...),
+    chunk_strategy: str = Form("recursive"),
+    identity: IdentityContext = Depends(get_identity),
+):
+    if not files:
+        raise HTTPException(status_code=400, detail="Select at least one document.")
+    if len(files) > settings.MAX_BULK_FILES:
+        raise HTTPException(status_code=413, detail=f"Bulk upload is limited to {settings.MAX_BULK_FILES} files.")
+    if chunk_strategy not in {"recursive", "fixed", "heading"}:
+        raise HTTPException(status_code=400, detail="Unsupported chunk strategy.")
+    department = normalize_department(department)
+    try:
+        authorize_ingestion(identity, department)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    total_bytes = 0
+    seen_names = set()
+    results = []
+    for upload in files:
+        filename = (upload.filename or "upload").rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+        if filename.casefold() in seen_names:
+            results.append({"filename": filename, "status": "skipped",
+                            "message": "Duplicate filename in this bulk request."})
+            continue
+        seen_names.add(filename.casefold())
+        try:
+            content = await upload.read(MAX_FILE_BYTES + 1)
+            if len(content) > MAX_FILE_BYTES:
+                raise DocumentValidationError(
+                    f"File exceeds the {MAX_FILE_BYTES // (1024 * 1024)} MB per-file limit."
+                )
+            total_bytes += len(content)
+            if total_bytes > settings.MAX_BULK_UPLOAD_BYTES:
+                raise DocumentValidationError(
+                    f"Bulk request exceeds the {settings.MAX_BULK_UPLOAD_BYTES // (1024 * 1024)} MB total limit."
+                )
+            validate_upload(content, filename)
+            if queue_service:
+                scan_content(
+                    content, enabled=settings.MALWARE_SCAN_ENABLED,
+                    host=settings.MALWARE_SCAN_HOST, port=settings.MALWARE_SCAN_PORT,
+                    timeout=settings.MALWARE_SCAN_TIMEOUT_SECONDS,
+                )
+                queued = await run_in_threadpool(
+                    queue_service.enqueue, content, filename, department, chunk_strategy
+                )
+                results.append({**queued, "filename": filename})
+            else:
+                result = await run_in_threadpool(
+                    ingestion_service.ingest, content, filename, department, chunk_strategy
+                )
+                results.append({"filename": filename, "status": "completed", "result": result})
+        except MalwareDetected as exc:
+            results.append({"filename": filename, "status": "rejected", "message": str(exc)})
+        except MalwareScanUnavailable as exc:
+            results.append({"filename": filename, "status": "failed", "message": str(exc)})
+        except DocumentValidationError as exc:
+            results.append({"filename": filename, "status": "skipped", "message": str(exc)})
+        except ValueError as exc:
+            results.append({"filename": filename, "status": "skipped", "message": str(exc)})
+        except Exception:
+            logger.exception("Bulk ingestion failed for %s", filename)
+            results.append({"filename": filename, "status": "failed",
+                            "message": "Ingestion failed; inspect backend logs."})
+    return JSONResponse(
+        status_code=202 if queue_service else 200,
+        content={"status": "accepted" if queue_service else "completed", "jobs": results},
+    )
+
+
+@app.get("/api/ingest/status/bulk")
+async def get_bulk_ingestion_status(
+    job_ids: str,
+    identity: IdentityContext = Depends(get_identity),
+):
+    if not queue_service:
+        raise HTTPException(status_code=404, detail="Queue-based ingestion is disabled.")
+    ids = [value.strip() for value in job_ids.split(",") if value.strip()]
+    if not ids or len(ids) > settings.MAX_BULK_FILES:
+        raise HTTPException(status_code=400, detail="Provide a valid set of bulk job IDs.")
+    results = []
+    for job_id in ids:
+        status = await run_in_threadpool(queue_service.get_status, job_id)
+        if status is None:
+            results.append({"job_id": job_id, "status": "not_found"})
+            continue
+        try:
+            authorize_department_read(identity, status.get("department", ""))
+        except (PermissionError, ValueError):
+            results.append({"job_id": job_id, "status": "forbidden"})
+            continue
+        results.append(status)
+    return {"jobs": results}
+
+
 @app.get("/api/ingest/status/{job_id}")
 async def get_ingestion_status(
     job_id: str,

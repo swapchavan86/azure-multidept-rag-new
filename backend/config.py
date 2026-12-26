@@ -34,6 +34,18 @@ class Settings(BaseSettings):
     CORS_ALLOWED_ORIGINS: str = ""
     RATE_LIMIT_REQUESTS: int = Field(default=120, ge=1, le=10000)
     RATE_LIMIT_WINDOW_SECONDS: int = Field(default=60, ge=1, le=3600)
+    RATE_LIMIT_INGEST_REQUESTS: int = Field(default=20, ge=1, le=10000)
+    RATE_LIMIT_CHAT_REQUESTS: int = Field(default=60, ge=1, le=10000)
+    MAX_BULK_FILES: int = Field(default=20, ge=1, le=100)
+    MAX_BULK_UPLOAD_BYTES: int = Field(default=500 * 1024 * 1024, ge=1 * 1024 * 1024, le=2 * 1024 * 1024 * 1024)
+    AZURE_INGESTION_DEADLETTER_QUEUE_NAME: str = "document-ingestion-deadletter"
+    INGESTION_QUEUE_SEND_RETRIES: int = Field(default=3, ge=1, le=10)
+    INGESTION_EMBEDDING_BATCH_SIZE: int = Field(default=64, ge=1, le=256)
+    INGESTION_SEARCH_BATCH_SIZE: int = Field(default=100, ge=1, le=500)
+    MALWARE_SCAN_ENABLED: bool = True
+    MALWARE_SCAN_HOST: str = "127.0.0.1"
+    MALWARE_SCAN_PORT: int = Field(default=3310, ge=1, le=65535)
+    MALWARE_SCAN_TIMEOUT_SECONDS: float = Field(default=10.0, ge=1.0, le=120.0)
 
     @model_validator(mode="after")
     def validate_queue_timing(self):

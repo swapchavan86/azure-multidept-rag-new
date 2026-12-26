@@ -57,6 +57,10 @@ An enterprise document-ingestion and knowledge-retrieval application built with 
 - Includes a labeled retrieval fixture and a CLI: `python -m backend.evaluation tests/rag_retrieval_dataset.json --k 3`.
 - Keeps evaluation deterministic and independent of paid Azure or model-provider calls; the fixture is a metric smoke test, not a live-service quality measurement.
 
+### Bulk document ingestion
+- Supports up to 20 documents per API batch with independent per-file validation, malware scanning, queue jobs, status reporting, and skip/reject messages.
+- Enforces a 100 MB per-file limit and a configurable aggregate bulk-request limit (500 MB by default). Files are queued individually so one invalid document does not stop the remaining batch.
+
 ### User interface
 - Streamlit landing page with backend connectivity check.
 - Document-ingestion page with upload validation, queue status polling, progress feedback, and error reporting.
@@ -403,6 +407,23 @@ OPENAI_API_KEY=<openai-api-key>
 
 The extraction adapter preserves the existing chunking and indexing contract. DOCX is represented as one logical page because physical page boundaries are not stable in the parser. Embedded raster images are extracted and sent through the configured vision fallback; unsupported SVG and malformed media are skipped.
 
+## Malware scanning and upload limits
+
+ClamAV scanning is enabled by default and uses the ClamAV TCP INSTREAM protocol. The API fails closed: if the scanner is unavailable, an upload is not queued or indexed. Run a ClamAV daemon reachable by the API and worker processes on the configured host and port. Configure ClamAV `StreamMaxLength` above the 100 MB per-file limit (for example, 110M) and set `MaxFileSize`/`MaxScanSize` high enough for the selected upload policy; otherwise large-file scans are rejected by the scanner.
+
+```env
+MALWARE_SCAN_ENABLED=true
+MALWARE_SCAN_HOST=127.0.0.1
+MALWARE_SCAN_PORT=3310
+MALWARE_SCAN_TIMEOUT_SECONDS=10
+MAX_INGESTION_FILE_BYTES=104857600
+```
+
+The default per-file limit is 100 MB. Bulk ingestion accepts up to 20 files and 500 MB total by default. Each file has its own validation and queue status; invalid/corrupted files are marked `skipped`, malware detections are `rejected`, and the remaining valid files continue processing. Configure `MAX_BULK_FILES` and `MAX_BULK_UPLOAD_BYTES` to change the batch limits.
+
+Queue dispatch uses a Blob-backed pending outbox, bounded send retries, periodic recovery, a dead-letter queue, and per-job/per-document Blob leases. Embeddings and Search indexing are sent in bounded batches. Azure Queue remains at-least-once; this design does not claim transport-level exactly-once delivery.
+
+The API rate limiter applies separate per-client limits to ingestion and chat. It is process-local; deployments with multiple API replicas should enforce shared rate limiting at an API gateway or with a shared Redis-backed limiter.
 ## Azure infrastructure exports
 
 The `infra/arm/template.json` file contains the exported ARM template. The `infra/terraform/` directory contains the exported Terraform provider and resource configuration, lock file, resource mapping, and skipped-resource report.

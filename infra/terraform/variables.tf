@@ -28,7 +28,7 @@ variable "entra_api_identifier_uri" {
 variable "entra_redirect_uris" {
   description = "Exact redirect URIs configured for the Streamlit MSAL public client."
   type        = list(string)
-  default     = ["http://localhost:8501/oauth2callback"]
+  default     = ["http://localhost:8501"]
 }
 
 variable "entra_role_assignments" {

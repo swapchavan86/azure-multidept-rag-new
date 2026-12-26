@@ -19,6 +19,7 @@ resource "azuread_application" "api" {
   identifier_uris  = [var.entra_api_identifier_uri]
 
   api {
+    requested_access_token_version = 2
     oauth2_permission_scope {
       admin_consent_description  = "Allow the application to access the Multi-Department RAG API as the signed-in user."
       admin_consent_display_name = "Access Multi-Department RAG API"

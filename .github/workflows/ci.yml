@@ -13,7 +13,8 @@ jobs:
       AZURE_SEARCH_ADMIN_KEY: "ci-placeholder-key"
       GEMINI_API_KEY: "ci-placeholder-key"
       ANTHROPIC_API_KEY: "ci-placeholder-key"
-      MALWARE_SCAN_ENABLED: "false"\n      AUTH_MODE: "local"
+      MALWARE_SCAN_ENABLED: "false"
+      AUTH_MODE: "local"
       LOCAL_DEMO_TOKEN: "ci-only-local-demo-token-32-characters-min"
     steps:
       - uses: actions/checkout@v4

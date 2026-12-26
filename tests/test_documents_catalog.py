@@ -52,11 +52,11 @@ def test_catalogue_returns_distinct_active_documents_with_blob_metadata():
     )
     result = list_indexed_documents(settings, blobs, "All", search)
     assert len(result) == 2
-    assert result[0]["filename"] == "guide.docx"
-    assert result[0]["size_bytes"] == 2048
-    assert result[0]["status"] == "indexed"
-    assert result[1]["chunk_count"] == 2
-    assert result[1]["uploaded_at"] == stamp.isoformat()
+    by_name = {item["filename"]: item for item in result}
+    assert by_name["guide.docx"]["size_bytes"] == 2048
+    assert by_name["guide.docx"]["status"] == "indexed"
+    assert by_name["policy.pdf"]["chunk_count"] == 2
+    assert by_name["policy.pdf"]["uploaded_at"] == stamp.isoformat()
     assert search.kwargs["filter"] == "is_active eq true"
 
 

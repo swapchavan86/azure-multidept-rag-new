@@ -139,7 +139,12 @@ with chat_col:
             st.session_state.last_error = "The request timed out. The backend or model provider did not respond within 120 seconds."
         except requests.HTTPError as exc:
             detail = exc.response.text[:1500] if exc.response is not None else str(exc)
-            st.session_state.last_error = f"Chat API error: {detail}"
+            request_id = (
+                exc.response.headers.get("X-Request-ID")
+                if exc.response is not None else None
+            )
+            suffix = f" Request ID: {request_id}" if request_id else ""
+            st.session_state.last_error = f"Chat API error: {detail}{suffix}"
         except requests.RequestException as exc:
             st.session_state.last_error = f"Cannot connect to the backend at {API_URL}. Details: {exc}"
         except (ValueError, TypeError) as exc:

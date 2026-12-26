@@ -1,11 +1,13 @@
 import logging
 import os
+import time
 import yaml
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from backend.rate_limit import InMemoryRateLimiter
+from backend.observability import normalize_request_id
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 from backend.departments import normalize_department
@@ -28,6 +30,7 @@ from backend.ingestion.logging_config import configure_ingestion_logging
 configure_ingestion_logging()
 logger = logging.getLogger("api.ingestion")
 app = FastAPI(title="Enterprise Multi-Department RAG Backend")
+app.state.ready = False
 allowed_origins = [
     origin.strip() for origin in settings.CORS_ALLOWED_ORIGINS.split(",")
     if origin.strip()
@@ -38,7 +41,8 @@ if allowed_origins:
         allow_origins=allowed_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
     )
 
 _rate_limiter = InMemoryRateLimiter(
@@ -49,18 +53,37 @@ _rate_limiter = InMemoryRateLimiter(
 
 @app.middleware("http")
 async def api_security_middleware(request: Request, call_next):
+    request_id = normalize_request_id(request.headers.get("X-Request-ID"))
+    request.state.request_id = request_id
+    started = time.perf_counter()
     if request.url.path.startswith("/api/"):
         client_ip = request.client.host if request.client else "unknown"
         allowed, retry_after = _rate_limiter.allow(client_ip)
         if not allowed:
-            return JSONResponse(
+            response = JSONResponse(
                 status_code=429,
-                content={"detail": "Rate limit exceeded. Retry later."},
+                content={"detail": "Rate limit exceeded. Retry later.",
+                         "request_id": request_id},
                 headers={"Retry-After": str(max(1, int(retry_after + 0.999)))},
             )
-    response = await call_next(request)
+        else:
+            response = await call_next(request)
+    else:
+        response = await call_next(request)
+
+    response.headers["X-Request-ID"] = request_id
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Cache-Control", "no-store")
+    logger.info(
+        "http_request_completed",
+        extra={
+            "request_id": request_id,
+            "method": request.method,
+            "path": request.url.path,
+            "status_code": response.status_code,
+            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+        },
+    )
     return response
 
 
@@ -80,9 +103,23 @@ queue_service = (
 
 @app.on_event("startup")
 async def startup_event():
+    app.state.ready = False
     create_or_update_index()
     if queue_service:
         queue_service.ensure_queue()
+    app.state.ready = True
+
+
+@app.get("/health/live")
+async def liveness():
+    return {"status": "alive"}
+
+
+@app.get("/health/ready")
+async def readiness():
+    if not app.state.ready:
+        return JSONResponse(status_code=503, content={"status": "not_ready"})
+    return {"status": "ready"}
 
 
 @app.post("/api/ingest")

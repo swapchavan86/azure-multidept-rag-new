@@ -182,7 +182,12 @@ if submitted:
 
         except requests.HTTPError as exc:
             detail = exc.response.text[:2000] if exc.response is not None else str(exc)
-            st.error(f"Ingestion API error: {detail}")
+            request_id = (
+                exc.response.headers.get("X-Request-ID")
+                if exc.response is not None else None
+            )
+            suffix = f" Request ID: {request_id}" if request_id else ""
+            st.error(f"Ingestion API error: {detail}{suffix}")
         except requests.Timeout:
             st.error("The request timed out. Check backend and worker logs before retrying.")
         except requests.RequestException as exc:

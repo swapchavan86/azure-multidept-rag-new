@@ -5,6 +5,9 @@ from backend.ingestion.document_lock import DocumentBlobLease, DocumentLockBusy
 
 
 class LeaseConflict(HttpResponseError):
+    def __init__(self):
+        Exception.__init__(self, "Lease already present")
+
     @property
     def status_code(self):
         return 409
@@ -15,7 +18,7 @@ class FakeBlob:
         pass
 
     def acquire_lease(self, lease_duration):
-        raise LeaseConflict(message="Lease already present", response=None)
+        raise LeaseConflict()
 
 
 class FakeBlobService:

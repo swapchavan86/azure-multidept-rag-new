@@ -88,7 +88,7 @@ resource "azuread_service_principal" "api" {
 resource "azuread_application" "frontend" {
   display_name                   = var.entra_client_display_name
   sign_in_audience               = "AzureADMyOrg"
-  is_fallback_public_client      = true
+  fallback_public_client_enabled = true
 
   public_client {
     redirect_uris = var.entra_redirect_uris

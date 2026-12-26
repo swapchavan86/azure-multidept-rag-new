@@ -71,7 +71,7 @@ def require_auth() -> dict:
 
         client = _entra_client()
         api_client_id = os.getenv("ENTRA_API_CLIENT_ID", "").strip()
-        redirect_uri = os.getenv("ENTRA_REDIRECT_URI", "http://localhost:8501/oauth2callback").strip()
+        redirect_uri = os.getenv("ENTRA_REDIRECT_URI", "http://localhost:8501").strip()
         if not api_client_id:
             st.error("Set ENTRA_API_CLIENT_ID to the backend API app registration client ID.")
             st.stop()

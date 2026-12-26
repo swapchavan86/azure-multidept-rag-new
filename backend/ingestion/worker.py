@@ -19,6 +19,7 @@ from backend.ingestion.malware import MalwareDetected
 from backend.ingestion.document_lock import DocumentBlobLease, DocumentLockBusy
 from backend.ingestion.router import FallbackRouter
 from backend.ingestion.service import DocumentIngestionService
+from backend.notifications import notify_ingestion
 
 configure_ingestion_logging()
 logger = logging.getLogger("ingestion.worker")
@@ -190,6 +191,9 @@ def process_message(dispatcher, service, message) -> None:
             dispatcher.update_status(job_id, {
                 "job_id": job_id, "status": "completed", "result": result,
             })
+            notify_ingestion(settings, filename=payload["filename"],
+                             department=payload["department"], status="completed",
+                             detail=str(result), job_id=job_id)
             dispatcher.queue.delete_message(lease.message)
             _cleanup_pending_blob(pending_blob, job_id)
             logger.info("ingestion_job_completed", extra={"job_id": job_id})
@@ -212,6 +216,9 @@ def process_message(dispatcher, service, message) -> None:
             "job_id": job_id, "status": state,
             "error": type(exc).__name__, "message": str(exc),
         })
+        notify_ingestion(settings, filename=payload["filename"],
+                         department=payload["department"], status=state,
+                         detail=str(exc), job_id=job_id)
         try:
             dispatcher.dead_letter(lease.message, type(exc).__name__, job_id)
             dispatcher.queue.delete_message(lease.message)
@@ -230,6 +237,9 @@ def process_message(dispatcher, service, message) -> None:
             "attempt": attempts, "error": type(exc).__name__,
         })
         if terminal:
+            notify_ingestion(settings, filename=payload["filename"],
+                             department=payload["department"], status="failed",
+                             detail=f"{type(exc).__name__}: {exc}", job_id=job_id)
             try:
                 dispatcher.dead_letter(lease.message, type(exc).__name__, job_id)
                 dispatcher.queue.delete_message(lease.message)
